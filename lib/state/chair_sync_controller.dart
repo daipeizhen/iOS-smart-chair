@@ -1,7 +1,5 @@
 import 'dart:async';
-
 import 'package:flutter/material.dart';
-
 import '../services/api_service.dart';
 
 class ChairSyncController extends ChangeNotifier {
@@ -9,15 +7,13 @@ class ChairSyncController extends ChangeNotifier {
 
   String postureLabel = '';
   String postureCode = '';
-  bool chairActive = false;
-  String? chairOccupant;
-  DateTime? chairStartedAt;
   int postureScore = 0;
   bool isGoodPosture = false;
   String latestAdvice = '等待後端資料同步';
   DateTime? sessionOpenedAt;
   DateTime updatedAt = DateTime.now();
   DateTime lastBackendSyncAt = DateTime.now();
+  bool _lastPostureWasSedentary = false;
 
   Timer? _syncTimer;
 
@@ -37,8 +33,10 @@ class ChairSyncController extends ChangeNotifier {
     isGoodPosture = isGood;
     latestAdvice = advice;
     updatedAt = DateTime.now();
+
     addPostureHistory(label: label, score: score, isGood: isGood);
     if (!isGood) addPostureNotification(label);
+
     notifyListeners();
   }
 
@@ -58,7 +56,8 @@ class ChairSyncController extends ChangeNotifier {
 
   void addPostureNotification(String posture) {
     final now = TimeOfDay.now();
-    final timeText = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    final timeText =
+        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
 
     notifications.insert(0, {
       'title': posture,
@@ -72,17 +71,28 @@ class ChairSyncController extends ChangeNotifier {
   }
 
   Color _postureColor(String label) {
-    if (label.contains('前傾')) return const Color(0xFFDC2626);
-    if (label.contains('左傾') || label.contains('左側傾斜')) return const Color(0xFFEA580C);
-    if (label.contains('右傾') || label.contains('右側傾斜')) return const Color(0xFFC2410C);
-    if (label.contains('後仰')) return const Color(0xFF2563EB);
-    if (label.contains('久坐')) return const Color(0xFF7C3AED);
+    if (label.contains('前傾')) {
+      return const Color(0xFFDC2626);
+    }
+    if (label.contains('左傾') || label.contains('左側傾斜')) {
+      return const Color(0xFFEA580C);
+    }
+    if (label.contains('右傾') || label.contains('右側傾斜')) {
+      return const Color(0xFFC2410C);
+    }
+    if (label.contains('後仰')) {
+      return const Color(0xFF2563EB);
+    }
+    if (label.contains('久坐')) {
+      return const Color(0xFF7C3AED);
+    }
 
     switch (label) {
       case 'normal':
       case '姿勢正常':
         return const Color(0xFF16A34A);
       case 'forward':
+      // 中文顯示名稱（dashboard 傳入的是中文）
       case '頭部前傾':
         return const Color(0xFFDC2626);
       case 'left':
@@ -97,6 +107,7 @@ class ChairSyncController extends ChangeNotifier {
       case 'sedentary':
       case '久坐未動':
         return const Color(0xFF7C3AED);
+      // 相容舊版中文
       case '身體前傾':
         return const Color(0xFFDC2626);
       case '左側傾斜':
@@ -123,20 +134,29 @@ class ChairSyncController extends ChangeNotifier {
   }
 
   void startSession() {
-    sessionOpenedAt = DateTime.now();
+    sessionOpenedAt ??= DateTime.now();
     notifyListeners();
   }
 
   void stopSession() {
     sessionOpenedAt = null;
+    _lastPostureWasSedentary = false;
     notifyListeners();
   }
 
+  @override
+  void dispose() {
+    _syncTimer?.cancel();
+    super.dispose();
+  }
+
+  /// Start periodic background sync with backend to keep UI consistent with server
   void startAutoSync({Duration interval = const Duration(seconds: 5)}) {
     _syncTimer?.cancel();
     _syncTimer = Timer.periodic(interval, (_) async {
       await _pullFromServer();
     });
+    // do an immediate pull
     _pullFromServer();
   }
 
@@ -149,28 +169,23 @@ class ChairSyncController extends ChangeNotifier {
     _syncTimer = null;
   }
 
-  @override
-  void dispose() {
-    _syncTimer?.cancel();
-    super.dispose();
-  }
-
   Future<void> _pullFromServer() async {
     try {
+      // Pull latest posture history and notification history
       final history = await ApiService.getPostureHistory(limit: 100);
-      final notificationHistory = await ApiService.getNotificationHistory(limit: 50);
+      final notificationHistory = await ApiService.getNotificationHistory(
+        limit: 50,
+      );
 
+      // Map server posture entries into controller format
       postureHistory.clear();
       if (history.isNotEmpty) {
         _applyPosturePayload(history.first);
       } else {
         final chairStatus = await ApiService.getChairStatus();
         if (chairStatus != null) {
-          _applyChairStatus(chairStatus);
+          _applyPosturePayload(chairStatus);
         } else {
-          chairActive = false;
-          chairOccupant = null;
-          chairStartedAt = null;
           postureCode = '';
           postureLabel = '無人就坐';
           postureScore = 0;
@@ -179,12 +194,14 @@ class ChairSyncController extends ChangeNotifier {
           sessionOpenedAt = null;
         }
       }
-
       for (final item in history) {
-        final label = item['posture'] as String? ?? item['label'] as String? ?? '未知';
+        final label =
+            item['posture'] as String? ?? item['label'] as String? ?? '未知';
         final score = (item['score'] as int?) ?? ApiService.toScore(label);
         final isGood = label == 'normal' || label == '姿勢正常';
-        final parsedTime = DateTime.tryParse(item['timestamp']?.toString() ?? '')?.toLocal();
+        final parsedTime = DateTime.tryParse(
+          item['timestamp']?.toString() ?? '',
+        )?.toLocal();
         postureHistory.add({
           'label': ApiService.toDisplayName(label),
           'score': score,
@@ -195,6 +212,7 @@ class ChairSyncController extends ChangeNotifier {
 
       lastBackendSyncAt = DateTime.now();
 
+      // Update notifications from history list
       notifications.clear();
       for (final n in notificationHistory) {
         final displayPosture = _notificationPostureLabel(n);
@@ -213,7 +231,7 @@ class ChairSyncController extends ChangeNotifier {
 
       notifyListeners();
     } catch (_) {
-      // 保留目前本地狀態
+      // ignore network errors; keep current local state
     }
   }
 
@@ -227,48 +245,32 @@ class ChairSyncController extends ChangeNotifier {
     final code = _postureCodeFrom(source);
     final displayName = code.isEmpty ? '等待同步' : ApiService.toDisplayName(code);
     final score = _intValue(source['score']) ?? ApiService.toScore(code);
+    final isSedentary =
+        code == 'sedentary' ||
+        displayName.contains('久坐') ||
+        displayName.contains('sedentary');
+    final shouldResetTimer =
+        _lastPostureWasSedentary && !isSedentary && code.isNotEmpty;
 
     postureCode = code;
     postureLabel = displayName;
     postureScore = score;
     isGoodPosture = code == 'normal' || displayName == '姿勢正常';
     latestAdvice =
-        source['physio_advice']?.toString() ?? source['advice']?.toString() ?? (isGoodPosture ? '目前姿勢良好，請繼續維持。' : '請依照後端建議調整姿勢。');
+        source['physio_advice']?.toString() ??
+        source['advice']?.toString() ??
+        (isGoodPosture ? '目前姿勢良好，請繼續維持。' : '請依照後端建議調整姿勢。');
 
     if (displayName == '無人就坐') {
-      chairActive = false;
-      chairOccupant = null;
-      chairStartedAt = null;
       sessionOpenedAt = null;
+      _lastPostureWasSedentary = false;
     } else if (code.isNotEmpty) {
-      chairActive = true;
-      chairOccupant = source['username']?.toString();
-      chairStartedAt ??= DateTime.now();
-      sessionOpenedAt ??= DateTime.now();
-    }
-  }
-
-  void _applyChairStatus(Map<String, dynamic> payload) {
-    chairActive = payload['active'] == true;
-    chairOccupant = payload['username']?.toString();
-    chairStartedAt = DateTime.tryParse(payload['since']?.toString() ?? '')?.toLocal();
-
-    if (!chairActive) {
-      postureCode = '';
-      postureLabel = '無人就坐';
-      postureScore = 0;
-      isGoodPosture = false;
-      latestAdvice = '等待後端資料同步';
-      sessionOpenedAt = null;
-      return;
+      if (sessionOpenedAt == null || shouldResetTimer) {
+        sessionOpenedAt = DateTime.now();
+      }
     }
 
-    postureCode = 'occupied';
-    postureLabel = chairOccupant == null || chairOccupant!.isEmpty ? '就座中' : '就座中 · $chairOccupant';
-    postureScore = 0;
-    isGoodPosture = true;
-    latestAdvice = '目前椅子有人使用，等待姿勢資料同步。';
-    sessionOpenedAt ??= chairStartedAt ?? DateTime.now();
+    _lastPostureWasSedentary = isSedentary;
   }
 
   Map<String, dynamic> _postureSource(Map<String, dynamic> payload) {
@@ -282,10 +284,20 @@ class ChairSyncController extends ChangeNotifier {
   }
 
   String _postureCodeFrom(Map<String, dynamic> payload) {
-    final occupied = payload['occupied'] ?? payload['is_occupied'] ?? payload['active'];
-    if (occupied == false) return 'empty';
+    final occupied =
+        payload['occupied'] ?? payload['is_occupied'] ?? payload['active'];
+    if (occupied == false) {
+      return 'empty';
+    }
 
-    for (final key in ['posture', 'posture_code', 'current_posture', 'status', 'state', 'label']) {
+    for (final key in [
+      'posture',
+      'posture_code',
+      'current_posture',
+      'status',
+      'state',
+      'label',
+    ]) {
       final value = payload[key]?.toString().trim();
       if (value != null && value.isNotEmpty) {
         return _normalizePostureCode(value);
@@ -322,41 +334,66 @@ class ChairSyncController extends ChangeNotifier {
       final raw = item[key]?.toString().trim();
       if (raw != null && raw.isNotEmpty) {
         final displayName = ApiService.toDisplayName(raw);
-        if (displayName != '姿勢正常' && displayName != 'normal' && displayName != 'notification' && displayName != 'alert') {
+        if (displayName != '姿勢正常' &&
+            displayName != 'normal' &&
+            displayName != 'notification' &&
+            displayName != 'alert') {
           return displayName;
         }
       }
     }
-    final message = item['message']?.toString().trim() ?? item['content']?.toString().trim() ?? item['description']?.toString().trim() ?? '';
-    final parsed = RegExp(r'坐姿(?:提醒|通知)\s*[:：]\s*([^，。,.]+)').firstMatch(message);
+
+    final message =
+        item['message']?.toString().trim() ??
+        item['content']?.toString().trim() ??
+        item['description']?.toString().trim() ??
+        '';
+    final parsed = RegExp(
+      r'坐姿(?:提醒|通知)\s*[:：]\s*([^，。,.]+)',
+    ).firstMatch(message);
     if (parsed != null) {
       return parsed.group(1)?.trim() ?? '姿勢提醒';
     }
+
     final quoted = RegExp(r'目前姿勢為[「"]([^」"]+)[」"]').firstMatch(message);
     if (quoted != null) {
       return quoted.group(1)?.trim() ?? '姿勢提醒';
     }
+
     return '姿勢提醒';
   }
 
   String _notificationMessage(Map<String, dynamic> item, String postureLabel) {
-    final message = item['message']?.toString().trim() ?? item['content']?.toString().trim() ?? item['description']?.toString().trim();
+    final message =
+        item['message']?.toString().trim() ??
+        item['content']?.toString().trim() ??
+        item['description']?.toString().trim();
     if (message != null && message.isNotEmpty) {
-      final cleaned = message.replaceAll('通知', '提醒').replaceAll(RegExp(r'^坐姿提醒\s*[:：]\s*'), '');
+      final cleaned = message
+          .replaceAll('通知', '提醒')
+          .replaceAll(RegExp(r'^坐姿提醒\s*[:：]\s*'), '');
       return '坐姿提醒：$cleaned';
     }
+
     return '坐姿提醒：$postureLabel，請調整坐姿。';
   }
 
   String _notificationTime(Map<String, dynamic> item) {
-    final raw = item['timestamp']?.toString() ?? item['created_at']?.toString() ?? item['createdAt']?.toString() ?? item['time']?.toString() ?? '';
+    final raw =
+        item['timestamp']?.toString() ??
+        item['created_at']?.toString() ??
+        item['createdAt']?.toString() ??
+        item['time']?.toString() ??
+        '';
     if (raw.isEmpty) return '';
 
     final parsed = DateTime.tryParse(raw)?.toLocal();
     if (parsed == null) return raw;
 
     final now = DateTime.now();
-    if (parsed.year == now.year && parsed.month == now.month && parsed.day == now.day) {
+    if (parsed.year == now.year &&
+        parsed.month == now.month &&
+        parsed.day == now.day) {
       return '${parsed.hour.toString().padLeft(2, '0')}:${parsed.minute.toString().padLeft(2, '0')}';
     }
 

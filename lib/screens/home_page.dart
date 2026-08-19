@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
-
 import '../services/api_service.dart';
 import '../state/chair_sync_controller.dart';
 import 'auth_page.dart';
 import 'dashboard.dart';
-import 'notification.dart';
 import 'report.dart';
+import 'notification.dart';
 import 'setting.dart';
+import 'ai_advice_page.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key, required this.chairSyncController});
@@ -24,6 +24,7 @@ class _HomePageState extends State<HomePage> {
 
   final List<Map<String, dynamic>> navItems = const [
     {'icon': Icons.event_seat, 'label': '儀表板', 'hint': '即時坐姿'},
+    {'icon': Icons.psychology_alt_rounded, 'label': 'AI 建議', 'hint': '治療師建議'},
     {'icon': Icons.bar_chart_rounded, 'label': '報表', 'hint': '今日分析'},
     {'icon': Icons.notifications_active_rounded, 'label': '通知', 'hint': '提醒中心'},
     {'icon': Icons.tune_rounded, 'label': '設定', 'hint': '個人偏好'},
@@ -39,22 +40,22 @@ class _HomePageState extends State<HomePage> {
     final wasLoggedIn = _isLoggedIn;
     final loggedIn = await ApiService.isLoggedIn();
     final email = await ApiService.getUserEmail();
-    if (!mounted) return;
+    if (mounted) {
+      setState(() {
+        _isLoggedIn = loggedIn;
+        _userEmail = email;
+        if (!loggedIn) {
+          currentIndex = 0;
+        }
+      });
 
-    setState(() {
-      _isLoggedIn = loggedIn;
-      _userEmail = email;
-      if (!loggedIn) {
-        currentIndex = 0;
+      if (loggedIn && !wasLoggedIn) {
+        widget.chairSyncController.startSession();
+        widget.chairSyncController.startAutoSync();
+      } else if (!loggedIn && wasLoggedIn) {
+        widget.chairSyncController.stopSession();
+        widget.chairSyncController.stopAutoSync();
       }
-    });
-
-    if (loggedIn && !wasLoggedIn) {
-      widget.chairSyncController.startSession();
-      widget.chairSyncController.startAutoSync();
-    } else if (!loggedIn && wasLoggedIn) {
-      widget.chairSyncController.stopSession();
-      widget.chairSyncController.stopAutoSync();
     }
   }
 
@@ -77,13 +78,16 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _logout() async {
+    // 在登出前嘗試 checkout（代表使用者離開椅子）
     try {
       await ApiService.chairCheckout();
-    } catch (_) {}
+    } catch (_) {
+      // 忽略 checkout 錯誤，仍然繼續登出流程
+    }
+
     await ApiService.logout();
     if (!mounted) return;
     widget.chairSyncController.stopSession();
-    widget.chairSyncController.stopAutoSync();
     _showMsg('已登出');
     await _refreshAuthState();
   }
@@ -91,6 +95,7 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final isCompact = MediaQuery.sizeOf(context).width < 600;
 
     if (!_isLoggedIn) {
       return _AuthLandingPage(
@@ -103,8 +108,12 @@ class _HomePageState extends State<HomePage> {
       DashboardPage(
         controller: widget.chairSyncController,
         isLoggedIn: _isLoggedIn,
-        onOpenReport: () => setState(() => currentIndex = 1),
-        onStartStretch: () => setState(() => currentIndex = 2),
+        onOpenReport: () => setState(() => currentIndex = 2),
+        onStartStretch: () => setState(() => currentIndex = 3),
+      ),
+      AiAdvicePage(
+        controller: widget.chairSyncController,
+        isLoggedIn: _isLoggedIn,
       ),
       ReportPage(controller: widget.chairSyncController),
       NotificationPage(controller: widget.chairSyncController),
@@ -112,6 +121,7 @@ class _HomePageState extends State<HomePage> {
         isLoggedIn: _isLoggedIn,
         userEmail: _userEmail,
         onLogout: _logout,
+        onProfileChanged: _refreshAuthState,
       ),
     ];
 
@@ -146,8 +156,19 @@ class _HomePageState extends State<HomePage> {
                     children: [
                       Row(
                         children: [
-                          _BrandBadge(colorScheme: colorScheme, showWebTag: true, compact: false),
-                          const Spacer(),
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: _BrandBadge(
+                                  colorScheme: colorScheme,
+                                  compact: isCompact,
+                                ),
+                              ),
+                            ),
+                          ),
                           IconButton(
                             onPressed: _logout,
                             tooltip: '登出',
@@ -156,55 +177,84 @@ class _HomePageState extends State<HomePage> {
                         ],
                       ),
                       const SizedBox(height: 10),
-                      Row(
-                        children: List.generate(navItems.length, (index) {
-                          final bool selected = index == currentIndex;
-                          return Expanded(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 4),
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(18),
-                                onTap: () => setState(() => currentIndex = index),
-                                child: AnimatedContainer(
-                                  duration: const Duration(milliseconds: 180),
-                                  padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 16),
-                                  decoration: BoxDecoration(
-                                    color: selected ? colorScheme.primary : const Color(0xFFF1F5F9),
-                                    borderRadius: BorderRadius.circular(18),
-                                  ),
-                                  child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Icon(
-                                        navItems[index]['icon'] as IconData,
-                                        size: selected ? 26 : 24,
-                                        color: selected ? Colors.white : const Color(0xFF475569),
-                                      ),
-                                      const SizedBox(width: 14),
-                                      Expanded(
-                                        child: Text(
+                      if (!isCompact)
+                        Row(
+                          children: List.generate(navItems.length, (index) {
+                            final bool selected = index == currentIndex;
+                            return Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                ),
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(18),
+                                  onTap: () =>
+                                      setState(() => currentIndex = index),
+                                  child: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 180),
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 18,
+                                      horizontal: 10,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: selected
+                                          ? colorScheme.primary
+                                          : const Color(0xFFF1F5F9),
+                                      borderRadius: BorderRadius.circular(18),
+                                    ),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          navItems[index]['icon'] as IconData,
+                                          size: selected ? 26 : 24,
+                                          color: selected
+                                              ? Colors.white
+                                              : const Color(0xFF475569),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Text(
                                           navItems[index]['label'] as String,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
                                           textAlign: TextAlign.center,
                                           style: TextStyle(
-                                            fontSize: selected ? 18 : 17,
-                                            color: selected ? Colors.white : const Color(0xFF334155),
+                                            fontSize: selected ? 16 : 15,
+                                            color: selected
+                                                ? Colors.white
+                                                : const Color(0xFF334155),
                                             fontWeight: FontWeight.w800,
                                           ),
                                         ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                          );
-                        }),
-                      ),
+                            );
+                          }),
+                        ),
                     ],
                   ),
                 ),
               ),
               Expanded(child: pages[currentIndex]),
+              if (isCompact)
+                NavigationBar(
+                  selectedIndex: currentIndex,
+                  onDestinationSelected: (index) =>
+                      setState(() => currentIndex = index),
+                  labelBehavior:
+                      NavigationDestinationLabelBehavior.alwaysShow,
+                  destinations: [
+                    for (final item in navItems)
+                      NavigationDestination(
+                        icon: Icon(item['icon'] as IconData),
+                        selectedIcon: Icon(item['icon'] as IconData),
+                        label: item['label'] as String,
+                      ),
+                  ],
+                ),
             ],
           ),
         ),
@@ -222,6 +272,7 @@ class _AuthLandingPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final isCompact = MediaQuery.sizeOf(context).width < 600;
 
     return Scaffold(
       body: Container(
@@ -242,7 +293,10 @@ class _AuthLandingPage extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    _BrandBadge(colorScheme: colorScheme, showWebTag: true, compact: false),
+                    _BrandBadge(
+                      colorScheme: colorScheme,
+                      compact: isCompact,
+                    ),
                     const SizedBox(height: 36),
                     Row(
                       children: [
@@ -251,11 +305,22 @@ class _AuthLandingPage extends StatelessWidget {
                             onPressed: onLogin,
                             style: OutlinedButton.styleFrom(
                               padding: const EdgeInsets.symmetric(vertical: 20),
-                              textStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                              textStyle: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                              ),
                               side: BorderSide(color: colorScheme.primary),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(18),
+                              ),
                             ),
-                            child: const Text('登入', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                            child: const Text(
+                              '登入',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
                           ),
                         ),
                         const SizedBox(width: 12),
@@ -264,10 +329,21 @@ class _AuthLandingPage extends StatelessWidget {
                             onPressed: onRegister,
                             style: FilledButton.styleFrom(
                               padding: const EdgeInsets.symmetric(vertical: 20),
-                              textStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                              textStyle: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(18),
+                              ),
                             ),
-                            child: const Text('註冊', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                            child: const Text(
+                              '註冊',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
                           ),
                         ),
                       ],
@@ -284,10 +360,12 @@ class _AuthLandingPage extends StatelessWidget {
 }
 
 class _BrandBadge extends StatelessWidget {
-  const _BrandBadge({required this.colorScheme, required this.showWebTag, required this.compact});
+  const _BrandBadge({
+    required this.colorScheme,
+    required this.compact,
+  });
 
   final ColorScheme colorScheme;
-  final bool showWebTag;
   final bool compact;
 
   @override
@@ -302,28 +380,22 @@ class _BrandBadge extends StatelessWidget {
             color: colorScheme.primary.withValues(alpha: 0.16),
             borderRadius: BorderRadius.circular(12),
           ),
-          child: Icon(Icons.event_seat_rounded, color: colorScheme.primary, size: compact ? 20 : 26),
+          child: Icon(
+            Icons.event_seat_rounded,
+            color: colorScheme.primary,
+            size: compact ? 20 : 26,
+          ),
         ),
         const SizedBox(width: 10),
-        const Text(
+        Text(
           '智慧座椅',
-          style: TextStyle(fontSize: 40, fontWeight: FontWeight.w900, color: Color(0xFF0F172A), letterSpacing: 1.2),
-        ),
-        if (showWebTag) ...[
-          const SizedBox(width: 10),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-            decoration: BoxDecoration(
-              color: const Color(0xFF0F766E).withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: const Color(0xFF0F766E).withValues(alpha: 0.2)),
-            ),
-            child: const Text(
-              'WEB',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Color(0xFF0F766E), letterSpacing: 1.2),
-            ),
+          style: TextStyle(
+            fontSize: compact ? 30 : 40,
+            fontWeight: FontWeight.w900,
+            color: Color(0xFF0F172A),
+            letterSpacing: 1.2,
           ),
-        ],
+        ),
       ],
     );
   }

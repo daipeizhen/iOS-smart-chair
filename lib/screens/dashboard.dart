@@ -1,9 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-
-import '../services/api_service.dart';
 import '../state/chair_sync_controller.dart';
+import '../services/api_service.dart';
 
 class DashboardPage extends StatefulWidget {
   const DashboardPage({
@@ -26,19 +25,17 @@ class DashboardPage extends StatefulWidget {
 class _DashboardPageState extends State<DashboardPage> {
   bool _isLoading = false;
   bool _isCalibrating = false;
-  bool _isFetchingAdvice = false;
-  bool _adviceVisible = false;
   late final VoidCallback _controllerListener;
   Timer? _pageTimer;
   final TextEditingController _userMessageController = TextEditingController();
 
   String _postureDisplay = '無人就坐';
   String _postureCode = '';
-  String? _chairOccupant;
-  bool _chairActive = false;
   int _score = 0;
   String _risk = '尚無資料';
   String _advice = '登入後並完成同步，這裡會顯示後端回傳的最新建議。';
+  bool _adviceVisible = false;
+  bool _isFetchingAdvice = false;
   Color _color = const Color(0xFF64748B);
 
   int get _todayReminderCount => widget.controller.notifications.length;
@@ -82,9 +79,8 @@ class _DashboardPageState extends State<DashboardPage> {
       widget.controller.addListener(_controllerListener);
       _syncFromController();
     }
-    if (old.isLoggedIn != widget.isLoggedIn) {
-      _fetch();
-    }
+    // 登入狀態改變時立即重新拉資料
+    if (old.isLoggedIn != widget.isLoggedIn) _fetch();
   }
 
   @override
@@ -97,6 +93,7 @@ class _DashboardPageState extends State<DashboardPage> {
 
   Future<void> _enterPage() async {
     if (!widget.isLoggedIn) return;
+
     try {
       await ApiService.chairCheckin();
       widget.controller.startSession();
@@ -104,77 +101,105 @@ class _DashboardPageState extends State<DashboardPage> {
       await _fetch();
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('進入坐姿監測頁失敗，請稍後再試。')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('進入坐姿監測頁失敗，請稍後再試。')));
     }
   }
 
   void _syncFromController() {
     setState(() {
-      _postureDisplay = widget.controller.postureLabel.isNotEmpty ? widget.controller.postureLabel : '無人就坐';
+      _postureDisplay = widget.controller.postureLabel.isNotEmpty
+          ? widget.controller.postureLabel
+          : '無人就坐';
       _postureCode = widget.controller.postureCode;
-      _chairOccupant = widget.controller.chairOccupant;
-      _chairActive = widget.controller.chairActive;
       _score = widget.controller.postureScore;
-      _risk = widget.controller.postureCode == 'occupied'
-          ? '就座中'
-          : widget.controller.postureCode.isNotEmpty
-              ? ApiService.toRisk(widget.controller.postureCode)
-              : '尚無資料';
-      _color = widget.controller.postureCode.isNotEmpty ? _postureColor(widget.controller.postureCode) : const Color(0xFF64748B);
-      if (!_adviceVisible && widget.controller.latestAdvice.isNotEmpty) {
-        _advice = widget.controller.latestAdvice;
-      }
+      _risk = widget.controller.postureCode.isNotEmpty
+          ? ApiService.toRisk(widget.controller.postureCode)
+          : '尚無資料';
+      // 不在同步時自動顯示 AI 建議；改為按鈕按下時才載入/顯示
+      _color = widget.controller.postureCode.isNotEmpty
+          ? _postureColor(widget.controller.postureCode)
+          : const Color(0xFF64748B);
     });
   }
 
   Future<void> _fetch() async {
     if (_isLoading) return;
     setState(() => _isLoading = true);
+
+    // 由控制器依後端輪詢同步資料，畫面跟著控制器狀態更新
     await widget.controller.refreshFromServer();
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(widget.controller.postureCode.isNotEmpty ? '已同步最新姿勢資料' : '目前沒有後端資料，顯示無人就坐'),
-      ));
+      final message = widget.controller.postureCode.isNotEmpty
+          ? '已同步最新姿勢資料'
+          : '目前沒有後端資料，顯示無人就坐';
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
     }
+    if (!widget.isLoggedIn && mounted) {
+      setState(() {
+        _advice = '目前未登入，登入後可取得個人化即時姿勢資料。';
+      });
+    }
+
     if (mounted) setState(() => _isLoading = false);
   }
 
   Future<void> _calibrateAuto() async {
     if (_isCalibrating) return;
+
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _isCalibrating = true);
+
     try {
       await ApiService.chairCheckin();
       final result = await ApiService.calibrateChairAuto();
+
       if (!mounted) return;
+
       if (result.success) {
         await widget.controller.refreshFromServer();
-        final samplesText = result.samples != null ? '，樣本數 ${result.samples}' : '';
+        final samplesText = result.samples != null
+            ? '，樣本數 ${result.samples}'
+            : '';
         messenger.showSnackBar(SnackBar(content: Text('校準成功$samplesText')));
       } else {
         messenger.showSnackBar(SnackBar(content: Text(result.message)));
       }
     } catch (_) {
       if (!mounted) return;
-      messenger.showSnackBar(const SnackBar(content: Text('校準失敗，請檢查連線與感測器資料。')));
+      messenger.showSnackBar(
+        const SnackBar(content: Text('校準失敗，請檢查連線與感測器資料。')),
+      );
     } finally {
-      if (mounted) setState(() => _isCalibrating = false);
+      if (mounted) {
+        setState(() => _isCalibrating = false);
+      }
     }
   }
 
   Future<void> _requestAgentAdvice() async {
     if (_isFetchingAdvice) return;
+
     if (!widget.isLoggedIn) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('請先登入以取得個人化建議。')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('請先登入以取得個人化建議。')));
       return;
     }
+
     if (_postureCode.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('目前尚未取得姿勢資料，請稍後再試。')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('目前尚未取得姿勢資料，請稍後再試。')));
       return;
     }
 
     final messenger = ScaffoldMessenger.of(context);
     final safeMessage = _userMessageController.text.trim();
+
     setState(() {
       _isFetchingAdvice = true;
       _adviceVisible = true;
@@ -182,8 +207,13 @@ class _DashboardPageState extends State<DashboardPage> {
     });
 
     try {
-      final result = await ApiService.getAdvice(_postureCode, userMessage: safeMessage);
+      final result = await ApiService.getAdvice(
+        _postureCode,
+        userMessage: safeMessage,
+      );
+
       if (!mounted) return;
+
       if (result.success) {
         setState(() {
           _advice = result.advice.isNotEmpty ? result.advice : '目前沒有可用建議。';
@@ -204,33 +234,41 @@ class _DashboardPageState extends State<DashboardPage> {
         _advice = '按下「取得 AI 建議」以查看 AI 建議。';
       });
     } finally {
-      if (mounted) setState(() => _isFetchingAdvice = false);
+      if (mounted) {
+        setState(() => _isFetchingAdvice = false);
+      }
     }
   }
 
   Widget _buildAdviceText(String text) {
-    const baseStyle = TextStyle(fontSize: 14, height: 1.6, color: Color(0xFF334155));
+    const baseStyle = TextStyle(
+      fontSize: 14,
+      height: 1.6,
+      color: Color(0xFF334155),
+    );
     final boldStyle = baseStyle.copyWith(fontWeight: FontWeight.w800);
     final spans = <InlineSpan>[];
     final pattern = RegExp(r'\*\*(.+?)\*\*');
     var currentIndex = 0;
+
     for (final match in pattern.allMatches(text)) {
       if (match.start > currentIndex) {
         spans.add(TextSpan(text: text.substring(currentIndex, match.start)));
       }
+
       spans.add(TextSpan(text: match.group(1) ?? '', style: boldStyle));
       currentIndex = match.end;
     }
+
     if (currentIndex < text.length) {
       spans.add(TextSpan(text: text.substring(currentIndex)));
     }
+
     return Text.rich(TextSpan(style: baseStyle, children: spans));
   }
 
   Color _postureColor(String code) {
     switch (code) {
-      case 'occupied':
-        return const Color(0xFF0F766E);
       case 'normal':
         return const Color(0xFF16A34A);
       case 'forward':
@@ -258,6 +296,7 @@ class _DashboardPageState extends State<DashboardPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // 姿勢狀態主卡片
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(18),
@@ -265,11 +304,18 @@ class _DashboardPageState extends State<DashboardPage> {
               gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [_color.withValues(alpha: 0.92), _color.withValues(alpha: 0.68)],
+                colors: [
+                  _color.withValues(alpha: 0.92),
+                  _color.withValues(alpha: 0.68),
+                ],
               ),
               borderRadius: BorderRadius.circular(22),
               boxShadow: [
-                BoxShadow(color: _color.withValues(alpha: 0.25), blurRadius: 20, offset: const Offset(0, 10)),
+                BoxShadow(
+                  color: _color.withValues(alpha: 0.25),
+                  blurRadius: 20,
+                  offset: const Offset(0, 10),
+                ),
               ],
             ),
             child: Column(
@@ -284,16 +330,33 @@ class _DashboardPageState extends State<DashboardPage> {
                         color: Colors.white.withValues(alpha: 0.22),
                         borderRadius: BorderRadius.circular(16),
                       ),
-                      child: const Icon(Icons.airline_seat_recline_normal_rounded, color: Colors.white, size: 30),
+                      child: const Icon(
+                        Icons.airline_seat_recline_normal_rounded,
+                        color: Colors.white,
+                        size: 30,
+                      ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('目前姿勢狀態', style: TextStyle(color: Colors.white70, fontSize: 14)),
+                          const Text(
+                            '目前姿勢狀態',
+                            style: TextStyle(
+                              color: Colors.white70,
+                              fontSize: 14,
+                            ),
+                          ),
                           const SizedBox(height: 4),
-                          Text(_postureDisplay, style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w800)),
+                          Text(
+                            _postureDisplay,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 28,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -305,22 +368,45 @@ class _DashboardPageState extends State<DashboardPage> {
                           const SizedBox(
                             width: 22,
                             height: 22,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
                           ),
                         if (_isLoading) const SizedBox(height: 8),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
                           decoration: BoxDecoration(
                             color: Colors.white.withValues(alpha: 0.18),
                             borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.18),
+                            ),
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
-                              const Text('你已就座時長', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600)),
+                              const Text(
+                                '你已就座時長',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                               const SizedBox(height: 4),
-                              Text(_pageElapsedText, style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
+                              Text(
+                                _pageElapsedText,
+                                style: const TextStyle(
+                                  color: Colors.white,
+
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
                             ],
                           ),
                         ),
@@ -332,40 +418,64 @@ class _DashboardPageState extends State<DashboardPage> {
                 _postureDisplay == '無人就坐'
                     ? const SizedBox.shrink()
                     : Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(999)),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.2),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
                         child: Text(
-                          _postureCode == 'occupied'
-                              ? (_chairOccupant == null || _chairOccupant!.isEmpty ? '目前有人使用椅子，等待姿勢資料' : '目前有人使用椅子：$_chairOccupant')
-                              : isGood
-                                  ? '目前良好，請維持這個姿勢'
-                                  : '建議立即調整肩頸與背部角度',
-                          style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                          isGood ? '目前良好，請維持這個姿勢' : '建議立即調整肩頸與背部角度',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
               ],
             ),
           ),
+
           const SizedBox(height: 14),
+
+          // 資訊卡片列（同一橫排顯示三張卡）
           Row(
             children: [
-              _InfoCard(title: '姿勢評分', value: hasData ? '$_score 分' : '尚無資料', icon: Icons.speed_rounded, accent: _color),
+              _InfoCard(
+                title: '姿勢評分',
+                value: hasData ? '$_score 分' : '尚無資料',
+                icon: Icons.speed_rounded,
+                accent: _color,
+              ),
               const SizedBox(width: 10),
-              _InfoCard(title: '風險等級', value: _risk, icon: Icons.warning_amber_rounded, accent: _color),
+              _InfoCard(
+                title: '風險等級',
+                value: _risk,
+                icon: Icons.warning_amber_rounded,
+                accent: _color,
+              ),
               const SizedBox(width: 10),
               _InfoCard(
                 title: '今日提醒',
-                value: _chairActive && _postureCode == 'occupied' ? '就座中' : '$_todayReminderCount 次',
+                value: '$_todayReminderCount 次',
                 icon: Icons.notifications_active_rounded,
                 accent: const Color(0xFF7C3AED),
               ),
             ],
           ),
+
           const SizedBox(height: 16),
+
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(18),
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -374,24 +484,59 @@ class _DashboardPageState extends State<DashboardPage> {
                     Container(
                       width: 38,
                       height: 38,
-                      decoration: BoxDecoration(color: Colors.blue.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
-                      child: const Icon(Icons.psychology_alt_rounded, color: Colors.blue, size: 22),
+                      decoration: BoxDecoration(
+                        color: Colors.blue.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.psychology_alt_rounded,
+                        color: Colors.blue,
+                        size: 22,
+                      ),
                     ),
                     const SizedBox(width: 10),
                     const Expanded(
-                      child: Text('AI 物理治療師建議', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: Color(0xFF0F172A))),
+                      child: Text(
+                        'AI 物理治療師建議',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF0F172A),
+                        ),
+                      ),
                     ),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                      decoration: BoxDecoration(color: _color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(999)),
-                      child: Text(_risk, style: TextStyle(color: _color, fontSize: 12, fontWeight: FontWeight.w700)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _color.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        _risk,
+                        style: TextStyle(
+                          color: _color,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 12),
                 _adviceVisible
                     ? _buildAdviceText(_advice)
-                    : const Text('按下「取得 AI 建議」以查看 AI 建議。', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: Color(0xFF334155))),
+                    : const Text(
+                        '按下「取得 AI 建議」以查看 AI 建議。',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: Color(0xFF334155),
+                        ),
+                      ),
                 const SizedBox(height: 14),
                 TextField(
                   controller: _userMessageController,
@@ -403,47 +548,80 @@ class _DashboardPageState extends State<DashboardPage> {
                     hintText: '例如：我肩膀很痠、背部緊繃',
                     filled: true,
                     fillColor: const Color(0xFFF8FAFC),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFF0F766E))),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(
+                        color: Color(0xFFE2E8F0),
+                      ),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(
+                        color: Color(0xFFE2E8F0),
+                      ),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(
+                        color: Color(0xFF0F766E),
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 8),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    OutlinedButton(
-                      onPressed: _isFetchingAdvice ? null : _requestAgentAdvice,
-                      child: _isFetchingAdvice
-                          ? const SizedBox(
-                              width: 100,
-                              height: 18,
-                              child: Center(
-                                child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: OutlinedButton(
+                    onPressed: _isFetchingAdvice ? null : _requestAgentAdvice,
+                    child: _isFetchingAdvice
+                        ? const SizedBox(
+                            width: 100,
+                            height: 18,
+                            child: Center(
+                              child: SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
                               ),
-                            )
-                          : const Text('取得 AI 建議'),
-                    ),
-                  ],
+                            ),
+                          )
+                        : const Text('取得 AI 建議'),
+                  ),
                 ),
               ],
             ),
           ),
+
           const SizedBox(height: 16),
+
+          // 快速操作
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(18),
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('快速操作', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Color(0xFF0F172A))),
                 const SizedBox(height: 10),
+
+                const SizedBox(height: 8),
+
                 SizedBox(
                   width: double.infinity,
                   child: OutlinedButton.icon(
                     onPressed: _isLoading ? null : _fetch,
-                    icon: _isLoading ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.refresh),
+                    icon: _isLoading
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.refresh),
                     label: Text(_isLoading ? '取得中...' : '手動更新資料'),
                   ),
                 ),
@@ -452,7 +630,13 @@ class _DashboardPageState extends State<DashboardPage> {
                   width: double.infinity,
                   child: ElevatedButton.icon(
                     onPressed: _isCalibrating ? null : _calibrateAuto,
-                    icon: _isCalibrating ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.tune_rounded),
+                    icon: _isCalibrating
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.tune_rounded),
                     label: Text(_isCalibrating ? '校準中...' : '自動校準'),
                   ),
                 ),
@@ -466,7 +650,12 @@ class _DashboardPageState extends State<DashboardPage> {
 }
 
 class _InfoCard extends StatelessWidget {
-  const _InfoCard({required this.title, required this.value, required this.icon, required this.accent});
+  const _InfoCard({
+    required this.title,
+    required this.value,
+    required this.icon,
+    required this.accent,
+  });
 
   final String title;
   final String value;
@@ -478,7 +667,10 @@ class _InfoCard extends StatelessWidget {
     return Expanded(
       child: Container(
         padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -487,17 +679,36 @@ class _InfoCard extends StatelessWidget {
                 Container(
                   width: 32,
                   height: 32,
-                  decoration: BoxDecoration(color: accent.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                   child: Icon(icon, size: 18, color: accent),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, color: Color(0xFF64748B), fontWeight: FontWeight.w700)),
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      color: Color(0xFF64748B),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
               ],
             ),
             const SizedBox(height: 10),
-            Text(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Color(0xFF0F172A))),
+            Text(
+              value,
+              style: const TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: Color(0xFF0F172A),
+              ),
+            ),
           ],
         ),
       ),
