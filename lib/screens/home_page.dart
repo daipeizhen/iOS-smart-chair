@@ -381,7 +381,7 @@ class _BrandBadge extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
           ),
           child: Icon(
-            Icons.event_seat_rounded,
+            Icons.phone_iphone_rounded,
             color: colorScheme.primary,
             size: compact ? 20 : 26,
           ),

@@ -71,6 +71,9 @@ class ChairSyncController extends ChangeNotifier {
   }
 
   Color _postureColor(String label) {
+    if (label == '週報') {
+      return const Color(0xFF0891B2);
+    }
     if (label.contains('前傾')) {
       return const Color(0xFFDC2626);
     }
@@ -330,6 +333,15 @@ class ChairSyncController extends ChangeNotifier {
   }
 
   String _notificationPostureLabel(Map<String, dynamic> item) {
+    final message =
+        item['message']?.toString().trim() ??
+        item['content']?.toString().trim() ??
+        item['description']?.toString().trim() ??
+        '';
+    if (message.startsWith('【每週坐姿報告】')) {
+      return '週報';
+    }
+
     for (final key in ['posture', 'posture_code', 'posture_display', 'label']) {
       final raw = item[key]?.toString().trim();
       if (raw != null && raw.isNotEmpty) {
@@ -343,11 +355,6 @@ class ChairSyncController extends ChangeNotifier {
       }
     }
 
-    final message =
-        item['message']?.toString().trim() ??
-        item['content']?.toString().trim() ??
-        item['description']?.toString().trim() ??
-        '';
     final parsed = RegExp(
       r'坐姿(?:提醒|通知)\s*[:：]\s*([^，。,.]+)',
     ).firstMatch(message);
@@ -369,6 +376,9 @@ class ChairSyncController extends ChangeNotifier {
         item['content']?.toString().trim() ??
         item['description']?.toString().trim();
     if (message != null && message.isNotEmpty) {
+      if (message.startsWith('【每週坐姿報告】')) {
+        return message;
+      }
       final cleaned = message
           .replaceAll('通知', '提醒')
           .replaceAll(RegExp(r'^坐姿提醒\s*[:：]\s*'), '');

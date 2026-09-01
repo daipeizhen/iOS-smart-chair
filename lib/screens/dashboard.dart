@@ -27,15 +27,11 @@ class _DashboardPageState extends State<DashboardPage> {
   bool _isCalibrating = false;
   late final VoidCallback _controllerListener;
   Timer? _pageTimer;
-  final TextEditingController _userMessageController = TextEditingController();
 
   String _postureDisplay = '無人就坐';
   String _postureCode = '';
   int _score = 0;
   String _risk = '尚無資料';
-  String _advice = '登入後並完成同步，這裡會顯示後端回傳的最新建議。';
-  bool _adviceVisible = false;
-  bool _isFetchingAdvice = false;
   Color _color = const Color(0xFF64748B);
 
   int get _todayReminderCount => widget.controller.notifications.length;
@@ -86,7 +82,6 @@ class _DashboardPageState extends State<DashboardPage> {
   @override
   void dispose() {
     _pageTimer?.cancel();
-    _userMessageController.dispose();
     widget.controller.removeListener(_controllerListener);
     super.dispose();
   }
@@ -117,7 +112,6 @@ class _DashboardPageState extends State<DashboardPage> {
       _risk = widget.controller.postureCode.isNotEmpty
           ? ApiService.toRisk(widget.controller.postureCode)
           : '尚無資料';
-      // 不在同步時自動顯示 AI 建議；改為按鈕按下時才載入/顯示
       _color = widget.controller.postureCode.isNotEmpty
           ? _postureColor(widget.controller.postureCode)
           : const Color(0xFF64748B);
@@ -138,12 +132,6 @@ class _DashboardPageState extends State<DashboardPage> {
         context,
       ).showSnackBar(SnackBar(content: Text(message)));
     }
-    if (!widget.isLoggedIn && mounted) {
-      setState(() {
-        _advice = '目前未登入，登入後可取得個人化即時姿勢資料。';
-      });
-    }
-
     if (mounted) setState(() => _isLoading = false);
   }
 
@@ -178,93 +166,6 @@ class _DashboardPageState extends State<DashboardPage> {
         setState(() => _isCalibrating = false);
       }
     }
-  }
-
-  Future<void> _requestAgentAdvice() async {
-    if (_isFetchingAdvice) return;
-
-    if (!widget.isLoggedIn) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('請先登入以取得個人化建議。')));
-      return;
-    }
-
-    if (_postureCode.isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('目前尚未取得姿勢資料，請稍後再試。')));
-      return;
-    }
-
-    final messenger = ScaffoldMessenger.of(context);
-    final safeMessage = _userMessageController.text.trim();
-
-    setState(() {
-      _isFetchingAdvice = true;
-      _adviceVisible = true;
-      _advice = 'AI 建議生成中，請稍候...';
-    });
-
-    try {
-      final result = await ApiService.getAdvice(
-        _postureCode,
-        userMessage: safeMessage,
-      );
-
-      if (!mounted) return;
-
-      if (result.success) {
-        setState(() {
-          _advice = result.advice.isNotEmpty ? result.advice : '目前沒有可用建議。';
-          _adviceVisible = true;
-        });
-      } else {
-        messenger.showSnackBar(SnackBar(content: Text(result.message)));
-        setState(() {
-          _adviceVisible = false;
-          _advice = '按下「取得 AI 建議」以查看 AI 建議。';
-        });
-      }
-    } catch (_) {
-      if (!mounted) return;
-      messenger.showSnackBar(const SnackBar(content: Text('取得 AI 建議時發生錯誤。')));
-      setState(() {
-        _adviceVisible = false;
-        _advice = '按下「取得 AI 建議」以查看 AI 建議。';
-      });
-    } finally {
-      if (mounted) {
-        setState(() => _isFetchingAdvice = false);
-      }
-    }
-  }
-
-  Widget _buildAdviceText(String text) {
-    const baseStyle = TextStyle(
-      fontSize: 14,
-      height: 1.6,
-      color: Color(0xFF334155),
-    );
-    final boldStyle = baseStyle.copyWith(fontWeight: FontWeight.w800);
-    final spans = <InlineSpan>[];
-    final pattern = RegExp(r'\*\*(.+?)\*\*');
-    var currentIndex = 0;
-
-    for (final match in pattern.allMatches(text)) {
-      if (match.start > currentIndex) {
-        spans.add(TextSpan(text: text.substring(currentIndex, match.start)));
-      }
-
-      spans.add(TextSpan(text: match.group(1) ?? '', style: boldStyle));
-      currentIndex = match.end;
-    }
-
-    if (currentIndex < text.length) {
-      spans.add(TextSpan(text: text.substring(currentIndex)));
-    }
-
-    return Text.rich(TextSpan(style: baseStyle, children: spans));
   }
 
   Color _postureColor(String code) {
@@ -465,133 +366,6 @@ class _DashboardPageState extends State<DashboardPage> {
                 accent: const Color(0xFF7C3AED),
               ),
             ],
-          ),
-
-          const SizedBox(height: 16),
-
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(18),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: Colors.blue.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Icon(
-                        Icons.psychology_alt_rounded,
-                        color: Colors.blue,
-                        size: 22,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    const Expanded(
-                      child: Text(
-                        'AI 物理治療師建議',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
-                          color: Color(0xFF0F172A),
-                        ),
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: _color.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        _risk,
-                        style: TextStyle(
-                          color: _color,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                _adviceVisible
-                    ? _buildAdviceText(_advice)
-                    : const Text(
-                        '按下「取得 AI 建議」以查看 AI 建議。',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: Color(0xFF334155),
-                        ),
-                      ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: _userMessageController,
-                  maxLength: 500,
-                  maxLines: 3,
-                  textInputAction: TextInputAction.newline,
-                  decoration: InputDecoration(
-                    labelText: '附加症狀描述（選填）',
-                    hintText: '例如：我肩膀很痠、背部緊繃',
-                    filled: true,
-                    fillColor: const Color(0xFFF8FAFC),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(
-                        color: Color(0xFFE2E8F0),
-                      ),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(
-                        color: Color(0xFFE2E8F0),
-                      ),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(
-                        color: Color(0xFF0F766E),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: OutlinedButton(
-                    onPressed: _isFetchingAdvice ? null : _requestAgentAdvice,
-                    child: _isFetchingAdvice
-                        ? const SizedBox(
-                            width: 100,
-                            height: 18,
-                            child: Center(
-                              child: SizedBox(
-                                width: 14,
-                                height: 14,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              ),
-                            ),
-                          )
-                        : const Text('取得 AI 建議'),
-                  ),
-                ),
-              ],
-            ),
           ),
 
           const SizedBox(height: 16),

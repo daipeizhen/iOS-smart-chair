@@ -91,4 +91,19 @@ void main() {
     expect(payload['current_password'], '123456');
     expect(payload['new_password'], '123789');
   });
+
+  test('AI advice payload omits empty posture for symptom-only requests', () {
+    final symptomOnly = ApiService.buildAdviceRequestBody(
+      postureCode: '',
+      userMessage: '我最近肩膀跟脖子很痠痛',
+    );
+
+    final postureOnly = ApiService.buildAdviceRequestBody(
+      postureCode: 'forward',
+      userMessage: '',
+    );
+
+    expect(symptomOnly, {'user_message': '我最近肩膀跟脖子很痠痛'});
+    expect(postureOnly, {'posture': 'forward'});
+  });
 }

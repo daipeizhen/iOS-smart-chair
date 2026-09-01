@@ -21,8 +21,8 @@ class _NotificationPageState extends State<NotificationPage> {
   }
 
   String _categoryFromColor(Color color) {
-    // 大致根據顏色判定警示或提醒：
-    // 紅/橘 -> 警示，紫/藍 -> 提醒，其他 -> 其它
+    // 大致根據顏色判定警示、提醒或週報：
+    // 紅/橘 -> 警示，紫/藍 -> 提醒，青色 -> 週報，其他 -> 其它
     final value = color.toARGB32();
     if (value == 0xFFDC2626 || value == 0xFFEA580C || value == 0xFFC2410C) {
       return '警示';
@@ -30,11 +30,16 @@ class _NotificationPageState extends State<NotificationPage> {
     if (value == 0xFF7C3AED || value == 0xFF2563EB || value == 0xFF0EA5E9) {
       return '提醒';
     }
+    if (value == 0xFF0891B2) {
+      return '週報';
+    }
     return '其它';
   }
 
   IconData _postureIcon(String title) {
     switch (title) {
+      case '週報':
+        return Icons.calendar_month_rounded;
       case '頭部前傾':
       case '身體前傾':
         return Icons.accessibility_new_rounded;
@@ -177,6 +182,7 @@ class _NotificationPageState extends State<NotificationPage> {
                             const SizedBox(height: 6),
                             Text(
                               item['message'] as String,
+                              softWrap: true,
                               style: const TextStyle(
                                 fontSize: 15,
                                 color: Color(0xFF334155),

@@ -440,6 +440,25 @@ class ApiService {
   }
 
   // ── AI 建議 ──────────────────────────────────────────────────
+  static Map<String, dynamic> buildAdviceRequestBody({
+    String? postureCode,
+    required String userMessage,
+  }) {
+    final safeMessage = userMessage.trim();
+    final trimmedPosture = postureCode?.trim() ?? '';
+
+    final body = <String, dynamic>{};
+    if (trimmedPosture.isNotEmpty) {
+      body['posture'] = trimmedPosture;
+    }
+    if (safeMessage.isNotEmpty) {
+      body['user_message'] = safeMessage.length > 500
+          ? safeMessage.substring(0, 500)
+          : safeMessage;
+    }
+    return body;
+  }
+
   static Future<
     ({
       bool success,
@@ -449,7 +468,7 @@ class ApiService {
       String? posture,
     })
   >
-  getAdvice(String postureCode, {String userMessage = ''}) async {
+  getAdvice(String? postureCode, {String userMessage = ''}) async {
     try {
       if (!await isLoggedIn()) {
         return (
@@ -461,17 +480,16 @@ class ApiService {
         );
       }
 
-      final safeMessage = userMessage.trim();
+      final body = buildAdviceRequestBody(
+        postureCode: postureCode,
+        userMessage: userMessage,
+      );
+
       final res = await http
           .post(
             _buildApiUri('agent'),
             headers: await _headers(auth: true),
-            body: jsonEncode({
-              'posture': postureCode.trim(),
-              'user_message': safeMessage.length > 500
-                  ? safeMessage.substring(0, 500)
-                  : safeMessage,
-            }),
+            body: jsonEncode(body),
           )
           .timeout(_aiAdviceTimeout);
 

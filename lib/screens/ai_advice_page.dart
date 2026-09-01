@@ -68,15 +68,20 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
       return;
     }
 
-    if (widget.controller.postureCode.isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('目前尚未取得姿勢資料，請稍後再試。')));
-      return;
-    }
-
     final messenger = ScaffoldMessenger.of(context);
     final safeMessage = _userMessageController.text.trim();
+    final postureCode = widget.controller.postureCode.trim();
+
+    if (postureCode.isEmpty && safeMessage.isEmpty) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(
+        const SnackBar(
+          content: Text('請輸入症狀描述，或等待姿勢同步後再取得建議。'),
+        ),
+      );
+      return;
+    }
 
     setState(() {
       _isFetchingAdvice = true;
@@ -86,7 +91,7 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
 
     try {
       final result = await ApiService.getAdvice(
-        widget.controller.postureCode,
+        postureCode.isEmpty ? null : postureCode,
         userMessage: safeMessage,
       );
 
