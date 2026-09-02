@@ -6,6 +6,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class ApiService {
   static const Duration _aiAdviceTimeout = Duration(seconds: 90);
+  static const bool _debugHeadersEnabled = bool.fromEnvironment(
+    'API_DEBUG_HEADERS',
+    defaultValue: false,
+  );
+
+  static bool get shouldLogHeadersDebug =>
+      kDebugMode && _debugHeadersEnabled;
 
   // 可透過 --dart-define=API_BASE_URL=... 覆蓋，避免寫死在程式中
   static const String baseUrl = String.fromEnvironment(
@@ -101,10 +108,12 @@ class ApiService {
     if (auth && token != null && token.isNotEmpty) {
       headers['Authorization'] = 'Token $token';
     }
-    debugPrint(
-      'ApiService._headers -> tokenPresent=${token != null && token.isNotEmpty}, auth=$auth',
-    );
-    debugPrint('ApiService._headers -> headers=$headers');
+    if (shouldLogHeadersDebug) {
+      debugPrint(
+        'ApiService._headers -> tokenPresent=${token != null && token.isNotEmpty}, auth=$auth',
+      );
+      debugPrint('ApiService._headers -> headers=$headers');
+    }
     return headers;
   }
 

@@ -106,4 +106,8 @@ void main() {
     expect(symptomOnly, {'user_message': '我最近肩膀跟脖子很痠痛'});
     expect(postureOnly, {'posture': 'forward'});
   });
+
+  test('header debug logging is off by default unless explicitly enabled', () {
+    expect(ApiService.shouldLogHeadersDebug, isFalse);
+  });
 }

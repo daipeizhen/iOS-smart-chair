@@ -93,7 +93,7 @@ POST /api/register
 
 ### 1. 坐姿感測器數據接收
 - ESP32 → 後端 (MQTT 或 HTTP)
-- 後端 → 前端（Web 輪詢或 WebSocket）
+- 後端 → 前端（iOS 輪詢或 WebSocket）
 
 ### 2. AI 建議完整流程
 - `ChairSyncController` 定期拉取最新坐姿
@@ -115,10 +115,10 @@ POST /api/register
 
 ```powershell
 # 從 VS Code 終端或 PowerShell 執行
-.\scripts\start_web.ps1 -FixedPort 7357 -ApiBaseUrl "https://sandbar-badass-subfloor.ngrok-free.dev/api"
+.\scripts\start_macos.ps1 -Device macos -ApiBaseUrl "https://sandbar-badass-subfloor.ngrok-free.dev/api"
 ```
 
-請固定使用上面的指令，不要切回隨機埠；否則瀏覽器會換 origin，關閉後本地設定可能讀不到。
+請固定使用上面的指令，並使用 macOS 桌面版啟動；避免切回瀏覽器模式造成本地設定不一致。
 
 ---
 
