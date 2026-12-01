@@ -1,16 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../services/api_service.dart';
 import '../state/chair_sync_controller.dart';
+import '../state/wellness_controller.dart';
 
 class AiAdvicePage extends StatefulWidget {
   const AiAdvicePage({
     super.key,
     required this.controller,
     required this.isLoggedIn,
+    required this.wellnessController,
   });
 
   final ChairSyncController controller;
   final bool isLoggedIn;
+  final WellnessController wellnessController;
 
   @override
   State<AiAdvicePage> createState() => _AiAdvicePageState();
@@ -21,6 +25,7 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
   bool _adviceVisible = false;
   bool _isFetchingAdvice = false;
   String _advice = '請先取得 AI 建議，系統將根據你的姿勢與症狀提供治療建議。';
+  List<Map<String, dynamic>> _recommendedExercises = const [];
 
   late final VoidCallback _controllerListener;
 
@@ -87,6 +92,7 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
       _isFetchingAdvice = true;
       _adviceVisible = true;
       _advice = 'AI 建議生成中，請稍候...';
+      _recommendedExercises = const [];
     });
 
     try {
@@ -101,13 +107,18 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
         setState(() {
           _advice = result.advice.isNotEmpty ? result.advice : '目前沒有可用建議。';
           _adviceVisible = true;
+          _recommendedExercises = result.recommendedExercises;
         });
+        widget.wellnessController.setAiAdviceTasks(result.recommendedExercises);
+        await widget.wellnessController.refreshDailyTasks();
       } else {
         messenger.showSnackBar(SnackBar(content: Text(result.message)));
         setState(() {
           _adviceVisible = false;
           _advice = '按下「取得 AI 建議」以查看 AI 建議。';
+          _recommendedExercises = const [];
         });
+        widget.wellnessController.setAiAdviceTasks(const []);
       }
     } catch (_) {
       if (!mounted) return;
@@ -115,12 +126,118 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
       setState(() {
         _adviceVisible = false;
         _advice = '按下「取得 AI 建議」以查看 AI 建議。';
+        _recommendedExercises = const [];
       });
+      widget.wellnessController.setAiAdviceTasks(const []);
     } finally {
       if (mounted) {
         setState(() => _isFetchingAdvice = false);
       }
     }
+  }
+
+  Future<void> _openExercise(Map<String, dynamic> exercise) async {
+    final rawUrl = exercise['youtube_url']?.toString().trim() ?? '';
+    final uri = Uri.tryParse(rawUrl);
+    if (uri == null || !uri.hasScheme || !uri.hasAuthority) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('影片連結目前無法開啟。')));
+      return;
+    }
+    final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('無法開啟推薦影片。')));
+    }
+  }
+
+  Widget _buildExerciseCards() {
+    if (_recommendedExercises.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          '推薦伸展',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+        ),
+        const SizedBox(height: 8),
+        ..._recommendedExercises.map((exercise) {
+          final name =
+              exercise['name']?.toString() ??
+              exercise['title']?.toString() ??
+              '推薦伸展';
+          final description = exercise['description']?.toString() ?? '';
+          final duration = exercise['duration_sec']?.toString() ?? '';
+          final target = exercise['target_muscles']?.toString() ?? '';
+          final reps = exercise['reps']?.toString() ?? '';
+          final videoTitle = exercise['youtube_title']?.toString().trim() ?? '';
+          return Card(
+            margin: const EdgeInsets.only(bottom: 9),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.play_circle_fill_rounded,
+                        color: Color(0xFFDC2626),
+                        size: 28,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          name,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      if (duration.isNotEmpty)
+                        Text(
+                          '$duration秒',
+                          style: const TextStyle(color: Color(0xFF64748B)),
+                        ),
+                    ],
+                  ),
+                  if (target.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 5),
+                      child: Text('目標肌群：$target'),
+                    ),
+                  if (reps.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Text('建議：$reps'),
+                    ),
+                  if (description.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 7),
+                      child: Text(description),
+                    ),
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: () => _openExercise(exercise),
+                      icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                      label: Text(
+                        videoTitle.isEmpty ? '開啟影片' : videoTitle,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }),
+      ],
+    );
   }
 
   Widget _buildAdviceText(String text) {
@@ -150,25 +267,6 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
     return Text.rich(TextSpan(style: baseStyle, children: spans));
   }
 
-  Color _postureColor(String code) {
-    switch (code) {
-      case 'normal':
-        return const Color(0xFF16A34A);
-      case 'forward':
-        return const Color(0xFFDC2626);
-      case 'left':
-        return const Color(0xFFEA580C);
-      case 'right':
-        return const Color(0xFFC2410C);
-      case 'recline':
-        return const Color(0xFF2563EB);
-      case 'sedentary':
-        return const Color(0xFF7C3AED);
-      default:
-        return Colors.grey;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final postureCode = widget.controller.postureCode;
@@ -179,7 +277,7 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
         ? ApiService.toRisk(postureCode)
         : '尚無資料';
     final color = postureCode.isNotEmpty
-        ? _postureColor(postureCode)
+        ? ApiService.postureColor(postureCode)
         : const Color(0xFF64748B);
 
     return Scaffold(
@@ -326,6 +424,8 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
                             ),
                     ),
                     const SizedBox(height: 16),
+                    _buildExerciseCards(),
+                    const SizedBox(height: 8),
                     TextField(
                       controller: _userMessageController,
                       maxLength: 500,

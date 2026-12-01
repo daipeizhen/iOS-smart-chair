@@ -1,23 +1,32 @@
 import 'package:flutter/material.dart';
 import '../state/chair_sync_controller.dart';
+import '../state/wellness_controller.dart';
 
 class NotificationPage extends StatefulWidget {
-  const NotificationPage({super.key, required this.controller});
+  const NotificationPage({
+    super.key,
+    required this.controller,
+    this.wellnessController,
+  });
 
   final ChairSyncController controller;
+  final WellnessController? wellnessController;
 
   @override
   State<NotificationPage> createState() => _NotificationPageState();
 }
 
 class _NotificationPageState extends State<NotificationPage> {
-  final String _selectedFilter = '全部';
+  String _selectedFilter = '提醒';
 
   bool _matchesFilter(Map<String, dynamic> item) {
-    if (_selectedFilter == '全部') return true;
+    final kind = item['kind']?.toString();
+    if (_selectedFilter == '周報') return kind == 'weekly';
+    if (kind == 'weekly') return false;
+    if (kind == 'posture' || kind == 'auto_checkout') return true;
     final color = item['color'] as Color;
     final category = _categoryFromColor(color);
-    return category == _selectedFilter;
+    return category == '警示' || category == '提醒';
   }
 
   String _categoryFromColor(Color color) {
@@ -37,9 +46,10 @@ class _NotificationPageState extends State<NotificationPage> {
   }
 
   IconData _postureIcon(String title) {
+    if (title == '週報') return Icons.auto_awesome_rounded;
     switch (title) {
-      case '週報':
-        return Icons.calendar_month_rounded;
+      case '自動離座':
+        return Icons.event_busy_rounded;
       case '頭部前傾':
       case '身體前傾':
         return Icons.accessibility_new_rounded;
@@ -62,7 +72,9 @@ class _NotificationPageState extends State<NotificationPage> {
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: widget.controller,
+      animation: widget.wellnessController == null
+          ? widget.controller
+          : Listenable.merge([widget.controller, widget.wellnessController!]),
       builder: (context, _) {
         final notifications = widget.controller.notifications
             .where(_matchesFilter)
@@ -97,8 +109,10 @@ class _NotificationPageState extends State<NotificationPage> {
                       ),
                     ),
                     const SizedBox(height: 4),
-                    const Text(
-                      '此處列出已記錄的坐姿狀態，方便快速回看異常類型。',
+                    Text(
+                      widget.wellnessController == null
+                          ? '此處列出已記錄的坐姿狀態，方便快速回看異常類型。'
+                          : '今日已完成 ${widget.wellnessController!.records.where((r) => r.dateKey == _todayKey()).length} 個健康介入任務',
                       style: TextStyle(color: Colors.white70, fontSize: 13),
                     ),
                     const SizedBox(height: 12),
@@ -126,7 +140,25 @@ class _NotificationPageState extends State<NotificationPage> {
               ),
 
               const SizedBox(height: 12),
-
+              Wrap(
+                spacing: 8,
+                children: ['提醒', '周報']
+                    .map(
+                      (filter) => ChoiceChip(
+                        label: Text(filter),
+                        selected: _selectedFilter == filter,
+                        onSelected: (_) =>
+                            setState(() => _selectedFilter = filter),
+                        avatar: Icon(
+                          filter == '提醒'
+                              ? Icons.notifications_active_rounded
+                              : Icons.auto_awesome_rounded,
+                          size: 17,
+                        ),
+                      ),
+                    )
+                    .toList(),
+              ),
               const SizedBox(height: 12),
 
               ...notifications.map((item) {
@@ -180,14 +212,9 @@ class _NotificationPageState extends State<NotificationPage> {
                               ),
                             ),
                             const SizedBox(height: 6),
-                            Text(
+                            _buildMessage(
                               item['message'] as String,
-                              softWrap: true,
-                              style: const TextStyle(
-                                fontSize: 15,
-                                color: Color(0xFF334155),
-                                fontWeight: FontWeight.w700,
-                              ),
+                              isWeeklyReport: item['kind'] == 'weekly',
                             ),
                           ],
                         ),
@@ -216,6 +243,66 @@ class _NotificationPageState extends State<NotificationPage> {
           ),
         );
       },
+    );
+  }
+
+  String _todayKey() {
+    final now = DateTime.now();
+    return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+  }
+
+  Widget _buildMessage(String message, {required bool isWeeklyReport}) {
+    if (!isWeeklyReport) {
+      return Text(
+        message,
+        style: const TextStyle(
+          fontSize: 15,
+          color: Color(0xFF334155),
+          fontWeight: FontWeight.w700,
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: message.split('\n').map((rawLine) {
+        final line = rawLine.trim();
+        if (line.isEmpty) return const SizedBox(height: 6);
+        if (line == '---') return const Divider(height: 10);
+        final heading = RegExp(r'^#{1,6}\s*').hasMatch(line);
+        final content = line
+            .replaceFirst(RegExp(r'^#{1,6}\s*'), '')
+            .replaceFirst(RegExp(r'^[-*]\s+'), '• ');
+        final spans = <InlineSpan>[];
+        final pattern = RegExp(r'\*\*(.+?)(?:\*\*|$)');
+        var index = 0;
+        for (final match in pattern.allMatches(content)) {
+          if (match.start > index) {
+            spans.add(TextSpan(text: content.substring(index, match.start)));
+          }
+          spans.add(
+            TextSpan(
+              text: match.group(1),
+              style: const TextStyle(fontWeight: FontWeight.w900),
+            ),
+          );
+          index = match.end;
+        }
+        if (index < content.length) {
+          spans.add(TextSpan(text: content.substring(index)));
+        }
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Text.rich(
+            TextSpan(children: spans),
+            style: TextStyle(
+              fontSize: heading ? 15 : 13,
+              height: 1.5,
+              color: const Color(0xFF334155),
+              fontWeight: heading ? FontWeight.w900 : FontWeight.w600,
+            ),
+          ),
+        );
+      }).toList(),
     );
   }
 }

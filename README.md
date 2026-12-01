@@ -1,96 +1,98 @@
-# Smart Chair App
+# Smart Chair
 
-智慧座椅管理與監控的 Flutter 應用程式。
+以 Flutter / Dart 開發的智慧座椅應用程式，主要目標平台為 iOS。App 透過 REST API 取得帳號、座椅狀態、坐姿歷史與健康介入資料。
 
-此專案目前提供多頁面結構與基礎儀表板流程，適合作為智慧座椅資料視覺化與使用者通知功能的開發起點。
+## 功能
 
-## 功能概覽
+- **健康總覽**：合併儀表板與報表，顯示目前坐姿、分數、風險、就座時間、座椅連線與電量，以及姿勢分布、平均分數與穩定度。
+- **座椅管理**：登入後選擇線上座椅、入座、同步狀態與執行坐姿校準。
+- **AI 姿勢建議**：依目前姿勢及選填的症狀描述取得建議，呈現推薦伸展與影片連結。
+- **健康花園**：每日伸展任務、倒數練習、完成回饋、點數、等級、連續天數及完成紀錄。
+- **通知**：檢視姿勢提醒及週報，支援篩選與重新同步。
+- **帳號與設定**：登入、註冊、忘記密碼、個人資料、頭像上傳、座椅切換、密碼更新及帳號刪除。
+- **平台介面**：iOS 採用 Cupertino 底部分頁列與頁面轉場；其他 Flutter 平台維持對應導覽。
+- **主頁操作**：右上角齒輪開啟個人設定，旁邊的登出按鈕結束目前帳號工作階段。
 
-- Dashboard: 顯示座椅狀態與核心資訊入口
-- Report: 圖表與報表頁面（使用 `fl_chart`）
-- Alert: 通知與提醒頁面
-- Setting: 使用者設定頁面
-- Bottom Navigation: 以底部分頁快速切換主要功能
+## 技術
 
-## 技術堆疊
+- Flutter；Dart SDK `^3.11.1`
+- `http`、`shared_preferences`：REST API 與本機狀態保存
+- `fl_chart`：坐姿分布圖表
+- `file_picker`：選取頭像圖片
+- `url_launcher`：開啟推薦影片
 
-- Flutter
-- Dart (SDK `^3.11.1`)
-- `fl_chart`
+## 開發環境
 
-## 開發環境需求
+- Flutter SDK（包含符合 `pubspec.yaml` 限制的 Dart SDK）
+- iOS 開發需使用 macOS、Xcode 及 iOS Simulator；實機安裝需設定 Apple Development Team 與簽署設定
+- 其他 Flutter 目標平台需安裝其對應 SDK/工具鏈
 
-- Flutter SDK（建議使用穩定版）
-- Dart SDK（由 Flutter 一併提供）
-- Android Studio / VS Code（擇一）
-- 可用的模擬器或實機裝置
+## 安裝與執行
 
-## 快速開始
+在專案根目錄安裝依賴：
 
-1. 下載專案
-
-```bash
-git clone https://github.com/daipeizhen/smart_chair_app.git
-cd smart_chair_app
-```
-
-2. 安裝套件
-
-```bash
+```sh
 flutter pub get
 ```
 
-3. 啟動 App
+在 macOS 啟動 iPhone Simulator 並執行 App：
 
-```bash
-flutter run
+```sh
+./scripts/start_iphone.sh
 ```
 
-如果你是要啟動 macOS 版本，請改用下面這條指令，才能保留登入與本地設定：
+腳本預設使用 iPhone 17 Pro 模擬器。若要指定其他模擬器或 API 網址，可先設定環境變數；也可使用 `flutter devices` 查詢可用裝置。
+
+```sh
+DEVICE_NAME="iPhone 17" API_BASE_URL=https://sandbar-badass-subfloor.ngrok-free.dev/api ./scripts/start_iphone.sh
+```
+
+不使用腳本時，也可以指定裝置 ID 執行 `flutter run -d <裝置ID> --dart-define=API_BASE_URL=...`。若不指定 `API_BASE_URL`，App 會使用 [api_service.dart](lib/services/api_service.dart) 中的預設 API 主機。
+
+在 macOS 桌面啟動 App：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/start_macos.ps1 -Device macos -ApiBaseUrl "https://sandbar-badass-subfloor.ngrok-free.dev/api"
 ```
 
-若要直接在這台 Mac 上啟動，請使用 `flutter run -d macos --dart-define=API_BASE_URL=https://sandbar-badass-subfloor.ngrok-free.dev`，這樣才能保持正確的本地設定與登入狀態。
+若要直接執行 Web 目標，請確認已安裝 Chrome，再使用固定連接埠：
 
-4. （可選）檢查程式品質
+```sh
+flutter run -d chrome --web-port 7357 --dart-define=API_BASE_URL=https://sandbar-badass-subfloor.ngrok-free.dev/api
+```
 
-```bash
+此分支沒有 `scripts/start_web.ps1`；Web 請直接使用上述 Flutter 指令。
+
+## 檢查與測試
+
+```sh
 flutter analyze
 flutter test
+```
+
+在 macOS 驗證 iOS Simulator 建置（不簽署）：
+
+```sh
+flutter build ios --simulator --no-codesign
 ```
 
 ## 專案結構
 
 ```text
 lib/
-	main.dart
-	screens/
-		dashboard.dart
-		home_page.dart
-		notification.dart
-		report.dart
-		setting.dart
+  main.dart                         # App 入口、共用控制器與主題
+  models/wellness_models.dart       # 健康任務與完成紀錄模型
+  screens/                          # 登入、健康總覽、AI、花園、通知、設定
+  services/api_service.dart         # 認證及後端 API
+  state/                            # 座椅同步與健康花園狀態
+ios/                                # iOS Runner 與 Xcode 專案
+test/                               # Flutter widget 與功能測試
 ```
 
-## 版本控制流程（建議）
+## API 設定
 
-```bash
-git checkout -b feature/your-feature-name
-git add .
-git commit -m "feat: add your feature"
-git push -u origin feature/your-feature-name
-```
-
-## 後續可擴充方向
-
-- 串接感測器或後端 API（座椅壓力、姿勢、使用時長）
-- 新增登入與使用者權限管理
-- 導入推播服務（例如 FCM）
-- 增加圖表互動與資料篩選能力
+API 主機可透過 `--dart-define=API_BASE_URL=...` 覆寫；網址可使用主機根網址或以 `/api` 結尾。執行 App 前，請確認後端服務可連線，並提供帳號、座椅及相應的 API 權限。
 
 ## 授權
 
-目前尚未指定授權條款。若要開源，建議加入 `MIT` 或 `Apache-2.0` 授權檔案。
-
+本專案目前未指定授權條款。

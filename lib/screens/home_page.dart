@@ -1,17 +1,27 @@
+import 'dart:async';
+
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import '../services/api_service.dart';
 import '../state/chair_sync_controller.dart';
 import 'auth_page.dart';
 import 'dashboard.dart';
-import 'report.dart';
 import 'notification.dart';
 import 'setting.dart';
 import 'ai_advice_page.dart';
+import 'health_garden_page.dart';
+import '../state/wellness_controller.dart';
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key, required this.chairSyncController});
+  const HomePage({
+    super.key,
+    required this.chairSyncController,
+    this.wellnessController,
+  });
 
   final ChairSyncController chairSyncController;
+  final WellnessController? wellnessController;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -19,15 +29,20 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   int currentIndex = 0;
+  int _authRefreshVersion = 0;
   bool _isLoggedIn = false;
   String? _userEmail;
+  String? _checkedInChairId;
+  bool _isCheckingIn = false;
+  late final WellnessController _wellnessController =
+      widget.wellnessController ?? WellnessController();
+  late final bool _ownsWellnessController = widget.wellnessController == null;
 
   final List<Map<String, dynamic>> navItems = const [
-    {'icon': Icons.event_seat, 'label': '儀表板', 'hint': '即時坐姿'},
+    {'icon': Icons.event_seat, 'label': '健康總覽', 'hint': '坐姿與報表'},
     {'icon': Icons.psychology_alt_rounded, 'label': 'AI 建議', 'hint': '治療師建議'},
-    {'icon': Icons.bar_chart_rounded, 'label': '報表', 'hint': '今日分析'},
+    {'icon': Icons.local_florist_rounded, 'label': '健康花園', 'hint': '每日養成'},
     {'icon': Icons.notifications_active_rounded, 'label': '通知', 'hint': '提醒中心'},
-    {'icon': Icons.tune_rounded, 'label': '設定', 'hint': '個人偏好'},
   ];
 
   @override
@@ -36,11 +51,19 @@ class _HomePageState extends State<HomePage> {
     _refreshAuthState();
   }
 
+  @override
+  void dispose() {
+    if (_ownsWellnessController) _wellnessController.dispose();
+    super.dispose();
+  }
+
   Future<void> _refreshAuthState() async {
+    final refreshVersion = ++_authRefreshVersion;
     final wasLoggedIn = _isLoggedIn;
     final loggedIn = await ApiService.isLoggedIn();
     final email = await ApiService.getUserEmail();
-    if (mounted) {
+    final chairId = loggedIn ? await ApiService.getSavedChairId() : null;
+    if (mounted && refreshVersion == _authRefreshVersion) {
       setState(() {
         _isLoggedIn = loggedIn;
         _userEmail = email;
@@ -49,13 +72,43 @@ class _HomePageState extends State<HomePage> {
         }
       });
 
-      if (loggedIn && !wasLoggedIn) {
-        widget.chairSyncController.startSession();
-        widget.chairSyncController.startAutoSync();
+      if (loggedIn && chairId != null && chairId.isNotEmpty) {
+        unawaited(_ensureChairSession(chairId));
       } else if (!loggedIn && wasLoggedIn) {
+        _checkedInChairId = null;
         widget.chairSyncController.stopSession();
         widget.chairSyncController.stopAutoSync();
+        widget.chairSyncController.clearUserData();
       }
+    }
+    if (refreshVersion == _authRefreshVersion) {
+      await _wellnessController.initialize(loggedIn ? email : null);
+    }
+  }
+
+  Future<void> _ensureChairSession(String chairId) async {
+    if (_isCheckingIn) return;
+    final needsCheckin =
+        _checkedInChairId != chairId ||
+        widget.chairSyncController.sessionOpenedAt == null;
+    if (!needsCheckin && widget.chairSyncController.isAutoSyncing) return;
+
+    _isCheckingIn = true;
+    try {
+      if (needsCheckin) {
+        final checkin = await ApiService.chairCheckin(deviceId: chairId);
+        if (!mounted || !checkin.success) {
+          if (mounted) _showMsg(checkin.message);
+          return;
+        }
+        _checkedInChairId = chairId;
+      }
+      widget.chairSyncController.startSession();
+      if (!widget.chairSyncController.isAutoSyncing) {
+        widget.chairSyncController.startAutoSync();
+      }
+    } finally {
+      _isCheckingIn = false;
     }
   }
 
@@ -88,8 +141,41 @@ class _HomePageState extends State<HomePage> {
     await ApiService.logout();
     if (!mounted) return;
     widget.chairSyncController.stopSession();
+    widget.chairSyncController.stopAutoSync();
+    _checkedInChairId = null;
+    widget.chairSyncController.clearUserData();
     _showMsg('已登出');
     await _refreshAuthState();
+  }
+
+  Future<void> _accountDeleted() async {
+    _checkedInChairId = null;
+    widget.chairSyncController.stopSession();
+    widget.chairSyncController.stopAutoSync();
+    widget.chairSyncController.clearUserData();
+    await _refreshAuthState();
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  void _openSettings() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('設定')),
+          body: SettingPage(
+            isLoggedIn: _isLoggedIn,
+            userEmail: _userEmail,
+            wellnessController: _wellnessController,
+            onLogout: () async {
+              await _logout();
+              if (mounted) Navigator.of(context).pop();
+            },
+            onAccountDeleted: _accountDeleted,
+            onProfileChanged: _refreshAuthState,
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -107,21 +193,22 @@ class _HomePageState extends State<HomePage> {
     final pages = [
       DashboardPage(
         controller: widget.chairSyncController,
-        isLoggedIn: _isLoggedIn,
-        onOpenReport: () => setState(() => currentIndex = 2),
-        onStartStretch: () => setState(() => currentIndex = 3),
+        wellnessController: _wellnessController,
+        onStartStretch: () => setState(() => currentIndex = 2),
+        onOpenAi: () => setState(() => currentIndex = 1),
       ),
       AiAdvicePage(
         controller: widget.chairSyncController,
         isLoggedIn: _isLoggedIn,
+        wellnessController: _wellnessController,
       ),
-      ReportPage(controller: widget.chairSyncController),
-      NotificationPage(controller: widget.chairSyncController),
-      SettingPage(
-        isLoggedIn: _isLoggedIn,
-        userEmail: _userEmail,
-        onLogout: _logout,
-        onProfileChanged: _refreshAuthState,
+      HealthGardenPage(
+        controller: _wellnessController,
+        postureCode: widget.chairSyncController.postureCode,
+      ),
+      NotificationPage(
+        controller: widget.chairSyncController,
+        wellnessController: _wellnessController,
       ),
     ];
 
@@ -168,6 +255,17 @@ class _HomePageState extends State<HomePage> {
                                 ),
                               ),
                             ),
+                          ),
+                          IconButton.filledTonal(
+                            onPressed: _openSettings,
+                            tooltip: '個人設定',
+                            style: IconButton.styleFrom(
+                              backgroundColor: colorScheme.primary.withValues(
+                                alpha: 0.10,
+                              ),
+                              foregroundColor: colorScheme.primary,
+                            ),
+                            icon: const Icon(CupertinoIcons.gear),
                           ),
                           IconButton(
                             onPressed: _logout,
@@ -239,18 +337,29 @@ class _HomePageState extends State<HomePage> {
                 ),
               ),
               Expanded(child: pages[currentIndex]),
-              if (isCompact)
+              if (isCompact && defaultTargetPlatform == TargetPlatform.iOS)
+                CupertinoTabBar(
+                  currentIndex: currentIndex,
+                  onTap: (index) => setState(() => currentIndex = index),
+                  activeColor: colorScheme.primary,
+                  backgroundColor: Colors.white,
+                  items: [
+                    for (final item in navItems)
+                      BottomNavigationBarItem(
+                        icon: Icon(item['icon'] as IconData),
+                        label: item['label'] as String,
+                      ),
+                  ],
+                ),
+              if (isCompact && defaultTargetPlatform != TargetPlatform.iOS)
                 NavigationBar(
                   selectedIndex: currentIndex,
                   onDestinationSelected: (index) =>
                       setState(() => currentIndex = index),
-                  labelBehavior:
-                      NavigationDestinationLabelBehavior.alwaysShow,
                   destinations: [
                     for (final item in navItems)
                       NavigationDestination(
                         icon: Icon(item['icon'] as IconData),
-                        selectedIcon: Icon(item['icon'] as IconData),
                         label: item['label'] as String,
                       ),
                   ],
@@ -293,10 +402,7 @@ class _AuthLandingPage extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    _BrandBadge(
-                      colorScheme: colorScheme,
-                      compact: isCompact,
-                    ),
+                    _BrandBadge(colorScheme: colorScheme, compact: isCompact),
                     const SizedBox(height: 36),
                     Row(
                       children: [
@@ -360,10 +466,7 @@ class _AuthLandingPage extends StatelessWidget {
 }
 
 class _BrandBadge extends StatelessWidget {
-  const _BrandBadge({
-    required this.colorScheme,
-    required this.compact,
-  });
+  const _BrandBadge({required this.colorScheme, required this.compact});
 
   final ColorScheme colorScheme;
   final bool compact;

@@ -1,0 +1,19 @@
+在專案根目錄安裝 Flutter 套件：
+flutter pub get
+
+macOS 啟動 iPhone 17 Pro 模擬器並執行 App：
+./scripts/start_iphone.sh
+
+如需覆寫 API 網址：
+API_BASE_URL=https://sandbar-badass-subfloor.ngrok-free.dev/api ./scripts/start_iphone.sh
+
+查看 Flutter 可用裝置：
+flutter devices
+
+啟動 macOS 桌面版：
+powershell -ExecutionPolicy Bypass -File scripts/start_macos.ps1 -Device macos -ApiBaseUrl "https://sandbar-badass-subfloor.ngrok-free.dev/api"
+
+啟動 Web 測試版時使用固定連接埠，避免瀏覽器 origin 改變：
+flutter run -d chrome --web-port 7357 --dart-define=API_BASE_URL=https://sandbar-badass-subfloor.ngrok-free.dev/api
+
+若要安裝到 iPhone 實機，請先在 Xcode 設定 Apple Development Team 與簽署設定。

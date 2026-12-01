@@ -2,6 +2,41 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 
+class ChairBattery {
+  const ChairBattery({
+    this.present,
+    this.percent,
+    this.voltage,
+    this.updatedAt,
+  });
+
+  final bool? present;
+  final int? percent;
+  final double? voltage;
+  final DateTime? updatedAt;
+
+  bool get isLow => present == true && percent != null && percent! <= 20;
+
+  String label({required bool online}) {
+    if (present == false) return '未偵測到電池';
+    if (percent == null) return online ? '電量未知' : '離線';
+    return online ? '$percent%' : '$percent%（離線前）';
+  }
+
+  static ChairBattery? fromJson(dynamic value) {
+    if (value is! Map) return null;
+    final map = value.cast<String, dynamic>();
+    return ChairBattery(
+      present: map['present'] as bool?,
+      percent: (map['percent'] as num?)?.toInt(),
+      voltage: (map['voltage'] as num?)?.toDouble(),
+      updatedAt: DateTime.tryParse(
+        map['updated_at']?.toString() ?? '',
+      )?.toLocal(),
+    );
+  }
+}
+
 class ChairSyncController extends ChangeNotifier {
   ChairSyncController() : sessionOpenedAt = null;
 
@@ -14,11 +49,19 @@ class ChairSyncController extends ChangeNotifier {
   DateTime updatedAt = DateTime.now();
   DateTime lastBackendSyncAt = DateTime.now();
   bool _lastPostureWasSedentary = false;
+  ChairBattery? chairBattery;
+  bool chairOnline = false;
+  DateTime? _lastAutoCheckoutPromptAt;
+  bool _isSyncing = false;
+  int _syncGeneration = 0;
+  bool notificationHistoryLoaded = false;
 
   Timer? _syncTimer;
 
   final List<Map<String, dynamic>> notifications = [];
   final List<Map<String, dynamic>> postureHistory = [];
+
+  bool get isAutoSyncing => _syncTimer?.isActive ?? false;
 
   void updatePosture({
     required String code,
@@ -62,68 +105,13 @@ class ChairSyncController extends ChangeNotifier {
     notifications.insert(0, {
       'title': posture,
       'time': timeText,
+      'occurredAt': DateTime.now(),
       'message': '坐姿提醒：請調整坐姿。',
       'icon': Icons.warning_amber_rounded,
-      'color': _postureColor(posture),
+      'color': ApiService.postureColor(posture),
     });
 
     if (notifications.length > 20) notifications.removeLast();
-  }
-
-  Color _postureColor(String label) {
-    if (label == '週報') {
-      return const Color(0xFF0891B2);
-    }
-    if (label.contains('前傾')) {
-      return const Color(0xFFDC2626);
-    }
-    if (label.contains('左傾') || label.contains('左側傾斜')) {
-      return const Color(0xFFEA580C);
-    }
-    if (label.contains('右傾') || label.contains('右側傾斜')) {
-      return const Color(0xFFC2410C);
-    }
-    if (label.contains('後仰')) {
-      return const Color(0xFF2563EB);
-    }
-    if (label.contains('久坐')) {
-      return const Color(0xFF7C3AED);
-    }
-
-    switch (label) {
-      case 'normal':
-      case '姿勢正常':
-        return const Color(0xFF16A34A);
-      case 'forward':
-      // 中文顯示名稱（dashboard 傳入的是中文）
-      case '頭部前傾':
-        return const Color(0xFFDC2626);
-      case 'left':
-      case '身體左傾':
-        return const Color(0xFFEA580C);
-      case 'right':
-      case '身體右傾':
-        return const Color(0xFFC2410C);
-      case 'recline':
-      case '過度後仰':
-        return const Color(0xFF2563EB);
-      case 'sedentary':
-      case '久坐未動':
-        return const Color(0xFF7C3AED);
-      // 相容舊版中文
-      case '身體前傾':
-        return const Color(0xFFDC2626);
-      case '左側傾斜':
-        return const Color(0xFFEA580C);
-      case '右側傾斜':
-        return const Color(0xFFC2410C);
-      case '後仰過多':
-        return const Color(0xFF2563EB);
-      case '久坐過久':
-        return const Color(0xFF7C3AED);
-      default:
-        return const Color(0xFF64748B);
-    }
   }
 
   void clearNotifications() {
@@ -137,14 +125,45 @@ class ChairSyncController extends ChangeNotifier {
   }
 
   void startSession() {
-    sessionOpenedAt ??= DateTime.now();
-    notifyListeners();
+    if (sessionOpenedAt == null) {
+      sessionOpenedAt = DateTime.now();
+      notifyListeners();
+    }
   }
 
   void stopSession() {
     sessionOpenedAt = null;
     _lastPostureWasSedentary = false;
     notifyListeners();
+  }
+
+  void clearUserData() {
+    _syncGeneration++;
+    postureLabel = '';
+    postureCode = '';
+    postureScore = 0;
+    isGoodPosture = false;
+    latestAdvice = '等待後端資料同步';
+    chairBattery = null;
+    chairOnline = false;
+    sessionOpenedAt = null;
+    _lastPostureWasSedentary = false;
+    notifications.clear();
+    postureHistory.clear();
+    _lastAutoCheckoutPromptAt = null;
+    notificationHistoryLoaded = false;
+    notifyListeners();
+  }
+
+  bool tryAcquireAutoCheckoutPrompt() {
+    final now = DateTime.now();
+    final lastPrompt = _lastAutoCheckoutPromptAt;
+    if (lastPrompt != null &&
+        now.isBefore(lastPrompt.add(const Duration(minutes: 15)))) {
+      return false;
+    }
+    _lastAutoCheckoutPromptAt = now;
+    return true;
   }
 
   @override
@@ -170,22 +189,31 @@ class ChairSyncController extends ChangeNotifier {
   void stopAutoSync() {
     _syncTimer?.cancel();
     _syncTimer = null;
+    _syncGeneration++;
   }
 
   Future<void> _pullFromServer() async {
+    if (_isSyncing) return;
+    _isSyncing = true;
+    final syncGeneration = _syncGeneration;
     try {
       // Pull latest posture history and notification history
       final history = await ApiService.getPostureHistory(limit: 100);
       final notificationHistory = await ApiService.getNotificationHistory(
         limit: 50,
       );
+      final chairStatus = await ApiService.getChairStatus();
+      if (syncGeneration != _syncGeneration) return;
+      if (chairStatus != null) {
+        chairOnline = chairStatus['online'] == true;
+        chairBattery = ChairBattery.fromJson(chairStatus['battery']);
+      }
 
       // Map server posture entries into controller format
       postureHistory.clear();
       if (history.isNotEmpty) {
         _applyPosturePayload(history.first);
       } else {
-        final chairStatus = await ApiService.getChairStatus();
         if (chairStatus != null) {
           _applyPosturePayload(chairStatus);
         } else {
@@ -206,6 +234,7 @@ class ChairSyncController extends ChangeNotifier {
           item['timestamp']?.toString() ?? '',
         )?.toLocal();
         postureHistory.add({
+          'code': label,
           'label': ApiService.toDisplayName(label),
           'score': score,
           'isGood': isGood,
@@ -218,23 +247,40 @@ class ChairSyncController extends ChangeNotifier {
       // Update notifications from history list
       notifications.clear();
       for (final n in notificationHistory) {
+        final notificationId = n['id']?.toString();
         final displayPosture = _notificationPostureLabel(n);
-        final title = displayPosture;
+        final kind = n['kind']?.toString() ?? 'posture';
+        final isWeekly = kind == 'weekly';
+        final title = isWeekly
+            ? '週報'
+            : kind == 'auto_checkout'
+            ? '自動離座'
+            : displayPosture;
         final message = _notificationMessage(n, displayPosture);
         final time = _notificationTime(n);
-        final color = _postureColor(displayPosture);
+        final color = isWeekly
+          ? const Color(0xFF0891B2)
+            : kind == 'auto_checkout'
+            ? const Color(0xFFB45309)
+            : ApiService.postureColor(displayPosture);
         notifications.add({
+          'id': notificationId,
           'title': title,
           'time': time.isNotEmpty ? time : _formatNow(),
+          'occurredAt': _notificationDateTime(n),
           'message': message,
+          'kind': kind,
           'icon': Icons.notifications_active_rounded,
           'color': color,
         });
       }
+      notificationHistoryLoaded = true;
 
       notifyListeners();
     } catch (_) {
       // ignore network errors; keep current local state
+    } finally {
+      _isSyncing = false;
     }
   }
 
@@ -376,7 +422,9 @@ class ChairSyncController extends ChangeNotifier {
         item['content']?.toString().trim() ??
         item['description']?.toString().trim();
     if (message != null && message.isNotEmpty) {
-      if (message.startsWith('【每週坐姿報告】')) {
+      if (message.startsWith('【每週坐姿報告】') ||
+        item['kind']?.toString() == 'weekly' ||
+        item['kind']?.toString() == 'auto_checkout') {
         return message;
       }
       final cleaned = message
@@ -385,6 +433,9 @@ class ChairSyncController extends ChangeNotifier {
       return '坐姿提醒：$cleaned';
     }
 
+    if (item['kind']?.toString() == 'auto_checkout') {
+      return '椅子已自動離座，請重新入座以繼續監測。';
+    }
     return '坐姿提醒：$postureLabel，請調整坐姿。';
   }
 
@@ -408,5 +459,15 @@ class ChairSyncController extends ChangeNotifier {
     }
 
     return '${parsed.month.toString().padLeft(2, '0')}-${parsed.day.toString().padLeft(2, '0')} ${parsed.hour.toString().padLeft(2, '0')}:${parsed.minute.toString().padLeft(2, '0')}';
+  }
+
+  DateTime _notificationDateTime(Map<String, dynamic> item) {
+    final raw =
+        item['timestamp']?.toString() ??
+        item['created_at']?.toString() ??
+        item['createdAt']?.toString() ??
+        item['time']?.toString() ??
+        '';
+    return DateTime.tryParse(raw)?.toLocal() ?? DateTime.now();
   }
 }

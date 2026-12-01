@@ -42,11 +42,14 @@ class _AuthPageState extends State<AuthPage> {
   bool _obscureConfirmPassword = true;
   String _usernameServerError = '';
   String _passwordServerError = '';
+  String? _selectedChairId;
+  bool _isLoadingChairs = false;
 
   @override
   void initState() {
     super.initState();
     _mode = widget.initialMode;
+    _loadSavedChair();
   }
 
   @override
@@ -67,6 +70,107 @@ class _AuthPageState extends State<AuthPage> {
   String get _headline => _mode == AuthMode.login ? '歡迎回來' : '建立帳號';
   String get _subtitle =>
       _mode == AuthMode.login ? '登入後即可查看你的智慧座椅資料' : '註冊後即可開始使用完整功能';
+
+  Future<void> _loadSavedChair() async {
+    final chairId = await ApiService.getSavedChairId();
+    if (mounted) setState(() => _selectedChairId = chairId);
+  }
+
+  Future<String?> _showChairPicker(List<Map<String, dynamic>> chairs) async {
+    var selectedId =
+        chairs.any(
+          (chair) => chair['device_id']?.toString() == _selectedChairId,
+        )
+        ? _selectedChairId
+        : chairs.first['device_id']?.toString();
+    return showDialog<String>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('選擇椅子'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: chairs.map((chair) {
+                final deviceId = chair['device_id']?.toString() ?? '';
+                final inUse = chair['username']?.toString().isNotEmpty ?? false;
+                return ListTile(
+                  onTap: deviceId.isEmpty
+                      ? null
+                      : () => setDialogState(() => selectedId = deviceId),
+                  leading: Icon(
+                    selectedId == deviceId
+                        ? Icons.radio_button_checked_rounded
+                        : Icons.radio_button_unchecked_rounded,
+                  ),
+                  title: Text(deviceId),
+                  subtitle: inUse ? const Text('使用中') : null,
+                );
+              }).toList(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('稍後再選'),
+            ),
+            FilledButton(
+              onPressed: selectedId == null
+                  ? null
+                  : () => Navigator.pop(dialogContext, selectedId),
+              child: const Text('確認'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _chooseChair({bool promptAfterAuth = false}) async {
+    if (_isLoadingChairs) return;
+    setState(() => _isLoadingChairs = true);
+    try {
+      final chairs = await ApiService.getChairs();
+      final onlineChairs = chairs
+          .where(
+            (chair) =>
+                chair['online'] == true &&
+                (chair['device_id']?.toString().trim().isNotEmpty ?? false),
+          )
+          .toList();
+      if (!mounted) return;
+      if (onlineChairs.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              promptAfterAuth ? '目前沒有線上的椅子，可稍後到設定中選擇。' : '目前沒有線上的椅子，請確認椅子已開機。',
+            ),
+          ),
+        );
+        return;
+      }
+      final savedChairId = await ApiService.getSavedChairId();
+      if (promptAfterAuth &&
+          onlineChairs.any(
+            (chair) => chair['device_id']?.toString() == savedChairId,
+          )) {
+        setState(() => _selectedChairId = savedChairId);
+        return;
+      }
+      final selectedId = await _showChairPicker(onlineChairs);
+      if (!mounted || selectedId == null) return;
+      await ApiService.saveChairId(selectedId);
+      if (mounted) setState(() => _selectedChairId = selectedId);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('取得椅子清單失敗：$error')));
+      }
+    } finally {
+      if (mounted) setState(() => _isLoadingChairs = false);
+    }
+  }
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
@@ -119,6 +223,8 @@ class _AuthPageState extends State<AuthPage> {
     setState(() => _isSubmitting = false);
 
     if (result.success) {
+      await _chooseChair(promptAfterAuth: true);
+      if (!mounted) return;
       Navigator.of(context).pop(result.email);
     } else {
       if (_mode == AuthMode.login) {
@@ -204,9 +310,9 @@ class _AuthPageState extends State<AuthPage> {
                 code: _forgotPasswordCodeController.text,
                 newPassword: _forgotPasswordNewPasswordController.text,
               );
+              if (!mounted || !dialogContext.mounted) return;
               setDialogState(() => isBusy = false);
               if (result.success) {
-                if (!mounted) return;
                 Navigator.of(dialogContext).pop();
                 ScaffoldMessenger.of(
                   context,
@@ -243,7 +349,9 @@ class _AuthPageState extends State<AuthPage> {
                         ),
                       ),
                     ] else ...[
-                      Text('驗證碼已寄到 ${_forgotPasswordEmailController.text}，請於 10 分鐘內完成設定。'),
+                      Text(
+                        '驗證碼已寄到 ${_forgotPasswordEmailController.text}，請於 10 分鐘內完成設定。',
+                      ),
                       const SizedBox(height: 16),
                       TextField(
                         controller: _forgotPasswordCodeController,
@@ -411,6 +519,63 @@ class _AuthPageState extends State<AuthPage> {
                         ),
                       ),
                       const SizedBox(height: 16),
+
+                      if (_mode == AuthMode.login) ...[
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.event_seat_rounded,
+                                color: Color(0xFF2563EB),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  _selectedChairId == null
+                                      ? '尚未選擇椅子'
+                                      : '目前椅子：$_selectedChairId',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: _isSubmitting || _isLoadingChairs
+                                    ? null
+                                    : () => _chooseChair(),
+                                icon: _isLoadingChairs
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(Icons.swap_horiz_rounded),
+                                label: Text(
+                                  _isLoadingChairs
+                                      ? '載入中'
+                                      : _selectedChairId == null
+                                      ? '選擇椅子'
+                                      : '更換椅子',
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
 
                       // 帳號（登入 & 註冊都需要）
                       TextFormField(

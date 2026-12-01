@@ -1,5 +1,5 @@
 name: smart_chair_app
-description: "A new Flutter project."
+description: "Smart Chair posture monitoring and wellness app."
 publish_to: 'none'
 
 version: 1.0.0+1
@@ -13,11 +13,10 @@ dependencies:
 
   cupertino_icons: ^1.0.8
   fl_chart: ^1.2.0
+  file_picker: ^8.1.7
   http: ^1.2.0
   shared_preferences: ^2.3.0
-  screen_retriever: ^0.1.9
-  window_manager: ^0.2.7
-  system_tray: ^2.0.3
+  url_launcher: ^6.3.1
 
 dev_dependencies:
   flutter_test:
@@ -58,5 +57,3 @@ flutter:
           weight: 800
         - asset: assets/fonts/kaiu.ttf
           weight: 900
-  assets:
-    - assets/tray_icon.ico

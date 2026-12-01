@@ -1,5 +1,6 @@
 ﻿import 'dart:async';
 import 'dart:convert';
+import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -67,6 +68,16 @@ class ApiService {
   static int toScore(String code) => _scores[code] ?? 70;
   static String toRisk(String code) => _risks[code] ?? '未知';
 
+  static Color postureColor(String code) => switch (code) {
+    'normal' || '姿勢正常' => const Color(0xFF16A34A),
+    'forward' || '頭部前傾' || '身體前傾' => const Color(0xFFDC2626),
+    'left' || '身體左傾' || '左側傾斜' => const Color(0xFFEA580C),
+    'right' || '身體右傾' || '右側傾斜' => const Color(0xFFC2410C),
+    'recline' || '過度後仰' || '後仰過多' => const Color(0xFF2563EB),
+    'sedentary' || '久坐未動' || '久坐過久' => const Color(0xFF7C3AED),
+    _ => const Color(0xFF64748B),
+  };
+
   // ── Token 管理 ──────────────────────────────────────────────
   static Future<String?> getToken() async {
     final prefs = await SharedPreferences.getInstance();
@@ -97,6 +108,17 @@ class ApiService {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('auth_token');
     await prefs.remove('user_email');
+  }
+
+  /// 讀取或儲存目前選擇的智慧座椅。
+  static Future<String?> getSavedChairId() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString('last_chair_device_id');
+  }
+
+  static Future<void> saveChairId(String deviceId) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('last_chair_device_id', deviceId);
   }
 
   static Future<Map<String, String>> _headers({bool auth = false}) async {
@@ -255,7 +277,6 @@ class ApiService {
         }
         final email = (data['user']?['email'] as String?) ?? username;
         await _saveAuth(token, email);
-        unawaited(chairCheckin());
         return (success: true, message: '登入成功', email: email, errorCode: null);
       }
       final errorCode =
@@ -343,7 +364,6 @@ class ApiService {
           );
         }
         await _saveAuth(token, email);
-        unawaited(chairCheckin());
         return (success: true, message: '註冊成功', email: email, errorCode: null);
       }
       final errorCode =
@@ -475,6 +495,7 @@ class ApiService {
       String message,
       String? postureDisplay,
       String? posture,
+      List<Map<String, dynamic>> recommendedExercises,
     })
   >
   getAdvice(String? postureCode, {String userMessage = ''}) async {
@@ -486,6 +507,7 @@ class ApiService {
           message: '請先登入後再取得 AI 建議。',
           postureDisplay: null,
           posture: null,
+          recommendedExercises: const <Map<String, dynamic>>[],
         );
       }
 
@@ -494,46 +516,97 @@ class ApiService {
         userMessage: userMessage,
       );
 
-      final res = await http
+      final submitRes = await http
           .post(
-            _buildApiUri('agent'),
+            _buildApiUri('agent/jobs'),
             headers: await _headers(auth: true),
             body: jsonEncode(body),
           )
-          .timeout(_aiAdviceTimeout);
+          .timeout(const Duration(seconds: 10));
 
-      final data = _decodeJsonMap(res.body);
-      if (res.statusCode == 200) {
-        final advice = (data?['advice'] as String?)?.trim() ?? '';
-        return (
-          success: true,
-          advice: advice,
-          message: '取得 AI 建議成功',
-          postureDisplay: data?['posture_display']?.toString(),
-          posture: data?['posture']?.toString(),
-        );
-      }
-
-      final schemaError = data?['schema_error']?.toString().trim();
-      if (schemaError != null && schemaError.isNotEmpty) {
+      final submitData = _decodeJsonMap(submitRes.body);
+      if (submitRes.statusCode != 202) {
         return (
           success: false,
           advice: '',
-          message: schemaError,
+          message: _extractMessage(
+            submitData,
+            '送出 AI 建議失敗：${submitRes.statusCode}',
+          ),
           postureDisplay: null,
           posture: null,
+          recommendedExercises: const <Map<String, dynamic>>[],
         );
+      }
+
+      final jobId = submitData?['job_id']?.toString().trim() ?? '';
+      if (jobId.isEmpty) {
+        return (
+          success: false,
+          advice: '',
+          message: 'AI 回應缺少任務編號。',
+          postureDisplay: null,
+          posture: null,
+          recommendedExercises: const <Map<String, dynamic>>[],
+        );
+      }
+
+      final deadline = DateTime.now().add(_aiAdviceTimeout);
+      while (DateTime.now().isBefore(deadline)) {
+        final resultRes = await http
+            .get(
+              _buildApiUri('agent/jobs/$jobId'),
+              headers: await _headers(auth: true),
+            )
+            .timeout(const Duration(seconds: 10));
+        final data = _decodeJsonMap(resultRes.body);
+        final status = data?['status']?.toString().toLowerCase();
+
+        if (resultRes.statusCode == 200 && status == 'done') {
+          return (
+            success: true,
+            advice: (data?['advice'] as String?)?.trim() ?? '',
+            message: '取得 AI 建議成功',
+            postureDisplay: data?['posture_display']?.toString(),
+            posture: data?['posture']?.toString(),
+            recommendedExercises: _decodeRecommendedExercises(
+              data?['recommended_exercises'],
+            ),
+          );
+        }
+        if (status == 'failed') {
+          return (
+            success: false,
+            advice: '',
+            message: _extractMessage(data, 'AI 建議生成失敗。'),
+            postureDisplay: null,
+            posture: null,
+            recommendedExercises: const <Map<String, dynamic>>[],
+          );
+        }
+        if (resultRes.statusCode != 200) {
+          return (
+            success: false,
+            advice: '',
+            message: _extractMessage(
+              data,
+              '查詢 AI 任務失敗：${resultRes.statusCode}',
+            ),
+            postureDisplay: null,
+            posture: null,
+            recommendedExercises: const <Map<String, dynamic>>[],
+          );
+        }
+        await Future<void>.delayed(const Duration(seconds: 2));
       }
 
       return (
         success: false,
         advice: '',
-        message: _extractMessage(
-          data,
-          '伺服器回應 ${res.statusCode}，內容：${res.body.isNotEmpty ? res.body.substring(0, res.body.length > 120 ? 120 : res.body.length) : '空'}',
-        ),
+        message: 'AI 等待超時，請稍後再試。',
         postureDisplay: null,
         posture: null,
+        recommendedExercises: const <Map<String, dynamic>>[],
       );
     } on TimeoutException {
       return (
@@ -542,6 +615,7 @@ class ApiService {
         message: 'AI 等待超時，請稍後再試。',
         postureDisplay: null,
         posture: null,
+        recommendedExercises: const <Map<String, dynamic>>[],
       );
     } catch (_) {
       return (
@@ -550,8 +624,23 @@ class ApiService {
         message: '網路錯誤，無法取得 AI 建議。',
         postureDisplay: null,
         posture: null,
+        recommendedExercises: const <Map<String, dynamic>>[],
       );
     }
+  }
+
+  static List<Map<String, dynamic>> _decodeRecommendedExercises(Object? value) {
+    if (value is! List) return [];
+    return value
+        .whereType<Map>()
+        .map((item) => item.cast<String, dynamic>())
+        .where(
+          (item) =>
+              (item['title'] ?? item['name'])?.toString().trim().isNotEmpty ??
+              false,
+        )
+        .take(3)
+        .toList();
   }
 
   // ── 通知 ────────────────────────────────────────────────────
@@ -815,53 +904,96 @@ class ApiService {
   }
 
   // ── 座椅佔用 ──────────────────────────────────────────────────────────────
-  static Future<void> chairCheckin() async {
+  static Future<({bool success, bool calibrated, String message})>
+  chairCheckin({String? deviceId}) async {
     try {
-      await http
+      final selectedDeviceId = deviceId ?? await getSavedChairId();
+      if (selectedDeviceId == null || selectedDeviceId.isEmpty) {
+        return (success: false, calibrated: false, message: '請先選擇椅子');
+      }
+      final response = await http
           .post(
             _buildApiUri('chair/checkin'),
             headers: await _headers(auth: true),
+            body: jsonEncode({'device_id': selectedDeviceId}),
           )
           .timeout(const Duration(seconds: 5));
-    } catch (_) {}
+      final data = _decodeJsonMap(response.body);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        await saveChairId(selectedDeviceId);
+        return (
+          success: true,
+          calibrated: data?['calibrated'] == true,
+          message: '入座成功',
+        );
+      }
+      return (
+        success: false,
+        calibrated: false,
+        message: _extractMessage(data, '入座失敗：${response.statusCode}'),
+      );
+    } on TimeoutException {
+      return (success: false, calibrated: false, message: '入座逾時');
+    } catch (error) {
+      return (success: false, calibrated: false, message: '入座失敗：$error');
+    }
   }
 
   static Future<({bool success, String message, bool calibrated, int? samples})>
   calibrateChairAuto() async {
     try {
-      final res = await http
+      final startRes = await http
           .post(
-            _buildApiUri('chair/calibrate/auto'),
+            _buildApiUri('chair/calibration'),
             headers: await _headers(auth: true),
           )
-          .timeout(const Duration(seconds: 15));
-
-      final data = _decodeJsonMap(res.body);
-      final calibrated =
-          data?['calibrated'] == true ||
-          data?['status']?.toString() == 'calibrated';
-      final samples = data?['samples'] is num
-          ? (data?['samples'] as num).toInt()
-          : null;
-
-      if (res.statusCode == 200 && calibrated) {
+          .timeout(const Duration(seconds: 10));
+      var data = _decodeJsonMap(startRes.body);
+      if (startRes.statusCode != 202) {
         return (
-          success: true,
-          message: '校準成功',
-          calibrated: true,
-          samples: samples,
+          success: false,
+          message: _extractMessage(data, '校準失敗：${startRes.statusCode}'),
+          calibrated: false,
+          samples: null,
         );
       }
 
-      final message = _extractMessage(
-        data,
-        '伺服器回應 ${res.statusCode}，內容：${res.body.isNotEmpty ? res.body.substring(0, res.body.length > 120 ? 120 : res.body.length) : '空'}',
-      );
+      final deadline = DateTime.now().add(const Duration(seconds: 15));
+      while (DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(seconds: 1));
+        final statusRes = await http
+            .get(
+              _buildApiUri('chair/calibration'),
+              headers: await _headers(auth: true),
+            )
+            .timeout(const Duration(seconds: 5));
+        data = _decodeJsonMap(statusRes.body);
+        final status = data?['status']?.toString().toLowerCase();
+        if (statusRes.statusCode == 200 && status == 'done') {
+          final samples = data?['samples'] is num
+              ? (data?['samples'] as num).toInt()
+              : null;
+          return (
+            success: true,
+            message: '校準成功',
+            calibrated: true,
+            samples: samples,
+          );
+        }
+        if (status == 'failed') {
+          return (
+            success: false,
+            message: _extractMessage(data, '校準失敗。'),
+            calibrated: false,
+            samples: null,
+          );
+        }
+      }
       return (
         success: false,
-        message: message,
+        message: '校準逾時，請稍後再試。',
         calibrated: false,
-        samples: samples,
+        samples: null,
       );
     } on TimeoutException {
       return (
@@ -891,10 +1023,22 @@ class ApiService {
     } catch (_) {}
   }
 
-  static Future<Map<String, dynamic>?> getChairStatus() async {
+  static Future<Map<String, dynamic>?> getChairStatus({
+    String? deviceId,
+  }) async {
     try {
+      final selectedDeviceId = deviceId ?? await getSavedChairId();
       final res = await http
-          .get(_buildApiUri('chair/status'), headers: await _headers())
+          .get(
+            _buildApiUri(
+              'chair/status',
+              queryParameters:
+                  selectedDeviceId != null && selectedDeviceId.isNotEmpty
+                  ? {'device_id': selectedDeviceId}
+                  : null,
+            ),
+            headers: await _headers(auth: true),
+          )
           .timeout(const Duration(seconds: 5));
 
       if (res.statusCode == 200) {
@@ -904,6 +1048,215 @@ class ApiService {
     } catch (error) {
       debugPrint('getChairStatus error: $error');
       return null;
+    }
+  }
+
+  /// 讀取 AI 建議的伸展任務清單。
+  static Future<List<Map<String, dynamic>>> getStretchPlan() async {
+    try {
+      if (!await isLoggedIn()) return [];
+      final response = await http
+          .get(
+            _buildApiUri('agent/stretch-plan'),
+            headers: await _headers(auth: true),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode != 200) return [];
+      final decoded = jsonDecode(response.body);
+      final value = decoded is List
+          ? decoded
+          : decoded is Map
+          ? decoded['recommended_exercises'] ??
+                decoded['exercises'] ??
+                decoded['tasks'] ??
+                decoded['data']
+          : null;
+      if (value is! List) return [];
+      return value
+          .whereType<Map>()
+          .map((item) => item.cast<String, dynamic>())
+          .take(6)
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// 回報完成的伸展任務，成功時回傳最新花園狀態。
+  static Future<Map<String, dynamic>?> completeWellnessTask({
+    required int exerciseId,
+    required String source,
+    String feedback = '',
+  }) async {
+    try {
+      final response = await http
+          .post(
+            _buildApiUri('wellness/complete'),
+            headers: await _headers(auth: true),
+            body: jsonEncode({
+              'exercise_id': exerciseId,
+              'source': source,
+              if (feedback.trim().isNotEmpty) 'feedback': feedback.trim(),
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode != 200 && response.statusCode != 201) return null;
+      final decoded = jsonDecode(response.body);
+      final garden = decoded is Map ? decoded['garden'] : null;
+      return garden is Map
+          ? garden.cast<String, dynamic>()
+          : <String, dynamic>{};
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<Map<String, dynamic>?> getWellnessGarden() async {
+    try {
+      final response = await http
+          .get(
+            _buildApiUri('wellness/garden'),
+            headers: await _headers(auth: true),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode != 200) return null;
+      final decoded = jsonDecode(response.body);
+      return decoded is Map ? decoded.cast<String, dynamic>() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> getWellnessHistory({
+    int days = 30,
+  }) async {
+    try {
+      final response = await http
+          .get(
+            _buildApiUri(
+              'wellness/history',
+              queryParameters: {'days': '$days'},
+            ),
+            headers: await _headers(auth: true),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode != 200) return [];
+      final decoded = jsonDecode(response.body);
+      final value = decoded is Map ? decoded['completions'] : decoded;
+      return value is List
+          ? value
+                .whereType<Map>()
+                .map((item) => item.cast<String, dynamic>())
+                .toList()
+          : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// 讀取目前登入使用者可選擇的座椅清單。
+  static Future<List<Map<String, dynamic>>> getChairs() async {
+    final response = await http
+        .get(_buildApiUri('chairs'), headers: await _headers(auth: true))
+        .timeout(const Duration(seconds: 10));
+    if (response.statusCode != 200) {
+      final data = _decodeJsonMap(response.body);
+      throw Exception(_extractMessage(data, '無法取得椅子清單：${response.statusCode}'));
+    }
+    final decoded = jsonDecode(response.body);
+    final value = decoded is Map
+        ? decoded['chairs'] ?? decoded['results']
+        : decoded;
+    if (value is! List) return [];
+    return value
+        .whereType<Map>()
+        .map((item) => item.cast<String, dynamic>())
+        .toList();
+  }
+
+  static Future<({bool success, String message, String? avatarUrl})>
+  uploadAvatar({required Uint8List bytes, required String filename}) async {
+    try {
+      final headers = await _headers(auth: true)
+        ..remove('Content-Type');
+      final request =
+          http.MultipartRequest('POST', _buildApiUri('me/avatar/upload'))
+            ..headers.addAll(headers)
+            ..files.add(
+              http.MultipartFile.fromBytes('file', bytes, filename: filename),
+            );
+      final response = await request.send().timeout(
+        const Duration(seconds: 30),
+      );
+      final body = await response.stream.bytesToString();
+      final data = _decodeJsonMap(body);
+      if (response.statusCode == 200) {
+        final avatarUrl = data?['avatar_url']?.toString().trim();
+        if (avatarUrl == null || avatarUrl.isEmpty) {
+          return (success: false, message: '伺服器未回傳頭像網址。', avatarUrl: null);
+        }
+        return (success: true, message: '頭像已更新', avatarUrl: avatarUrl);
+      }
+      return (
+        success: false,
+        message: _extractMessage(data, '更新頭像失敗：${response.statusCode}'),
+        avatarUrl: null,
+      );
+    } on TimeoutException {
+      return (success: false, message: '頭像上傳逾時，請稍後再試。', avatarUrl: null);
+    } catch (error) {
+      return (success: false, message: '頭像上傳失敗：$error', avatarUrl: null);
+    }
+  }
+
+  static Future<Uint8List?> loadAvatarBytes(String avatarUrl) async {
+    try {
+      final response = await http
+          .get(Uri.parse(avatarUrl), headers: await _headers(auth: true))
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode == 200 &&
+          response.bodyBytes.isNotEmpty &&
+          (response.headers['content-type']?.startsWith('image/') ?? false)) {
+        return response.bodyBytes;
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 確認密碼後刪除帳號，並清除本機登入及帳號範圍資料。
+  static Future<String?> deleteAccount(String password) async {
+    try {
+      final response = await http
+          .post(
+            _buildApiUri('me/delete'),
+            headers: await _headers(auth: true),
+            body: jsonEncode({'password': password}),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 204) {
+        final prefs = await SharedPreferences.getInstance();
+        final email = prefs.getString('user_email')?.toLowerCase();
+        await prefs.remove('auth_token');
+        await prefs.remove('user_email');
+        await prefs.remove('last_chair_device_id');
+        if (email != null && email.isNotEmpty) {
+          for (final key in prefs.getKeys()) {
+            if (key.startsWith('settings_${email}_') ||
+                key.startsWith('wellness_${email}_')) {
+              await prefs.remove(key);
+            }
+          }
+        }
+        return null;
+      }
+      if (response.statusCode == 401) return '密碼錯誤';
+      return _extractMessage(_decodeJsonMap(response.body), '刪除失敗，請稍後再試');
+    } on TimeoutException {
+      return '刪除逾時，請稍後再試';
+    } catch (_) {
+      return '無法連線，請稍後再試';
     }
   }
 }

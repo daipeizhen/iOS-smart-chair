@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'screens/home_page.dart';
 import 'state/chair_sync_controller.dart';
+import 'state/wellness_controller.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -16,11 +19,9 @@ class SmartChairApp extends StatefulWidget {
 
 class _SmartChairAppState extends State<SmartChairApp> {
   late final ChairSyncController chairSyncController;
+  late final WellnessController wellnessController;
   static const _appFont = 'SmartChairTimes';
-  static const _fontFallback = [
-    'SmartChairKai',
-    'serif',
-  ];
+  static const _fontFallback = ['SmartChairKai', 'serif'];
   static const _appFontStyle = TextStyle(
     fontFamily: _appFont,
     fontFamilyFallback: _fontFallback,
@@ -30,11 +31,13 @@ class _SmartChairAppState extends State<SmartChairApp> {
   void initState() {
     super.initState();
     chairSyncController = ChairSyncController();
+    wellnessController = WellnessController();
   }
 
   @override
   void dispose() {
     chairSyncController.dispose();
+    wellnessController.dispose();
     super.dispose();
   }
 
@@ -58,6 +61,7 @@ class _SmartChairAppState extends State<SmartChairApp> {
       title: '智慧座椅',
       theme: ThemeData(
         useMaterial3: true,
+        platform: defaultTargetPlatform,
         fontFamily: _appFont,
         fontFamilyFallback: _fontFallback,
         textTheme: textTheme,
@@ -76,6 +80,16 @@ class _SmartChairAppState extends State<SmartChairApp> {
             fontFamilyFallback: _fontFallback,
           ),
           toolbarTextStyle: _appFontStyle,
+        ),
+        pageTransitionsTheme: const PageTransitionsTheme(
+          builders: {
+            TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+            TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+          },
+        ),
+        cupertinoOverrideTheme: const CupertinoThemeData(
+          primaryColor: Color(0xFF0E7490),
+          scaffoldBackgroundColor: Color(0xFFF2F7FA),
         ),
         cardTheme: CardThemeData(
           elevation: 0,
@@ -112,7 +126,10 @@ class _SmartChairAppState extends State<SmartChairApp> {
         ),
         tooltipTheme: const TooltipThemeData(textStyle: _appFontStyle),
       ),
-      home: HomePage(chairSyncController: chairSyncController),
+      home: HomePage(
+        chairSyncController: chairSyncController,
+        wellnessController: wellnessController,
+      ),
     );
   }
 }

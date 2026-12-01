@@ -1,6 +1,10 @@
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/api_service.dart';
+import '../state/wellness_controller.dart';
 
 class SettingPage extends StatefulWidget {
   const SettingPage({
@@ -8,13 +12,17 @@ class SettingPage extends StatefulWidget {
     this.isLoggedIn = false,
     this.userEmail,
     this.onLogout,
+    this.onAccountDeleted,
     this.onProfileChanged,
+    this.wellnessController,
   });
 
   final bool isLoggedIn;
   final String? userEmail;
   final Future<void> Function()? onLogout;
+  final Future<void> Function()? onAccountDeleted;
   final Future<void> Function()? onProfileChanged;
+  final WellnessController? wellnessController;
 
   @override
   State<SettingPage> createState() => _SettingPageState();
@@ -61,6 +69,12 @@ class _SettingPageState extends State<SettingPage> {
   bool _obscureNewPassword = true;
   bool _obscureConfirmPassword = true;
   int _avatarIndex = 0;
+  Uint8List? _avatarBytes;
+  String? _savedChairId;
+  bool _isSelectingChair = false;
+  bool _isDeletingAccount = false;
+  final TextEditingController _deletePasswordController =
+      TextEditingController();
 
   String get _userScope {
     final email = widget.userEmail?.trim().toLowerCase();
@@ -102,6 +116,7 @@ class _SettingPageState extends State<SettingPage> {
 
   Future<void> _loadSettings() async {
     final prefs = await SharedPreferences.getInstance();
+    final savedChairId = await ApiService.getSavedChairId();
     debugPrint('[Setting] Loading settings for scope=$_userScope');
     final savedDisplayName = prefs.getString(_key('displayName'));
     final savedAvatarIndex = prefs.getInt(_key('avatarIndex'));
@@ -109,6 +124,7 @@ class _SettingPageState extends State<SettingPage> {
     String? heightText;
     String? weightText;
     String? displayNameText;
+    String? avatarUrl;
 
     if (widget.isLoggedIn) {
       final profile = await ApiService.getMe();
@@ -117,6 +133,7 @@ class _SettingPageState extends State<SettingPage> {
         final weight = profile['weight']?.toString();
         final email = profile['email']?.toString();
         final username = profile['username']?.toString();
+        avatarUrl = profile['avatar_url']?.toString();
         final name =
             profile['display_name']?.toString() ??
             profile['displayName']?.toString() ??
@@ -154,7 +171,176 @@ class _SettingPageState extends State<SettingPage> {
       weightController.text = weightText ?? '';
       displayNameController.text = displayNameText ?? '';
       _avatarIndex = avatarIndex;
+      _savedChairId = savedChairId;
     });
+    if (avatarUrl != null && avatarUrl.isNotEmpty) {
+      final bytes = await ApiService.loadAvatarBytes(avatarUrl);
+      if (mounted && bytes != null) setState(() => _avatarBytes = bytes);
+    }
+  }
+
+  Future<void> _changeChair() async {
+    if (_isSelectingChair) return;
+    setState(() => _isSelectingChair = true);
+    try {
+      final chairs = await ApiService.getChairs();
+      final online = chairs.where((chair) {
+        return chair['online'] == true &&
+            (chair['device_id']?.toString().trim().isNotEmpty ?? false);
+      }).toList();
+      if (!mounted) return;
+      if (online.isEmpty) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('目前沒有線上的椅子，請確認椅子已開機。')));
+        return;
+      }
+      var selected =
+          online.any((chair) => chair['device_id']?.toString() == _savedChairId)
+          ? _savedChairId
+          : online.first['device_id']?.toString();
+      final deviceId = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            title: const Text('選擇椅子'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: online.map((chair) {
+                final id = chair['device_id']?.toString() ?? '';
+                final inUse = chair['username']?.toString().isNotEmpty ?? false;
+                return ListTile(
+                  leading: Icon(
+                    selected == id
+                        ? Icons.radio_button_checked_rounded
+                        : Icons.radio_button_unchecked_rounded,
+                  ),
+                  title: Text(id),
+                  subtitle: inUse ? const Text('使用中') : null,
+                  onTap: () => setDialogState(() => selected = id),
+                );
+              }).toList(),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: selected == null
+                    ? null
+                    : () => Navigator.pop(dialogContext, selected),
+                child: const Text('確認'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (deviceId == null || !mounted) return;
+      await ApiService.saveChairId(deviceId);
+      if (!mounted) return;
+      setState(() => _savedChairId = deviceId);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('已選擇椅子：$deviceId，正在連線…')));
+      await widget.onProfileChanged?.call();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('取得椅子清單失敗：$error')));
+      }
+    } finally {
+      if (mounted) setState(() => _isSelectingChair = false);
+    }
+  }
+
+  Future<void> _deleteAccount() async {
+    _deletePasswordController.clear();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('刪除帳號'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              '刪除後無法復原，坐姿紀錄、通知與花園進度都會刪除。',
+              style: TextStyle(color: Color(0xFFB91C1C)),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _deletePasswordController,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: '請輸入密碼'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+            ),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('確認刪除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    if (_deletePasswordController.text.isEmpty) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('請輸入密碼')));
+      return;
+    }
+    setState(() => _isDeletingAccount = true);
+    final error = await ApiService.deleteAccount(
+      _deletePasswordController.text,
+    );
+    if (!mounted) return;
+    setState(() => _isDeletingAccount = false);
+    if (error != null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error)));
+      return;
+    }
+    await widget.onAccountDeleted?.call();
+  }
+
+  Future<void> _uploadAvatarFile() async {
+    if (!widget.isLoggedIn) return;
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.image,
+      withData: true,
+    );
+    if (result == null || result.files.single.bytes == null) return;
+    final file = result.files.single;
+    final extension = (file.extension ?? '').toLowerCase();
+    if (!{'jpg', 'jpeg', 'png'}.contains(extension) ||
+        file.bytes!.length > 5 * 1024 * 1024) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('請選擇 5 MB 以下的 PNG 或 JPG 圖片。')),
+        );
+      }
+      return;
+    }
+    final resultUpload = await ApiService.uploadAvatar(
+      bytes: file.bytes!,
+      filename: file.name,
+    );
+    if (!mounted) return;
+    if (resultUpload.success) setState(() => _avatarBytes = file.bytes);
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(resultUpload.message)));
   }
 
   Future<bool> _saveSettings() async {
@@ -175,15 +361,13 @@ class _SettingPageState extends State<SettingPage> {
       try {
         final height = double.tryParse(heightStr);
         final weight = double.tryParse(weightStr);
-        final updates = <String, dynamic>{};
+        final updates = <String, dynamic>{'display_name': displayNameStr};
         if (height != null) updates['height'] = height;
         if (weight != null) updates['weight'] = weight;
 
-        if (updates.isNotEmpty) {
-          final ok = await ApiService.updateMe(updates);
-          debugPrint('[Setting] updateMe ok=$ok, updates=$updates');
-          return ok;
-        }
+        final ok = await ApiService.updateMe(updates);
+        debugPrint('[Setting] updateMe ok=$ok, updates=$updates');
+        return ok;
       } catch (e) {
         debugPrint('[Setting] updateMe error: $e');
         return false;
@@ -325,6 +509,17 @@ class _SettingPageState extends State<SettingPage> {
   }
 
   Widget _buildAvatarPreview() {
+    if (_avatarBytes != null) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(28),
+        child: Image.memory(
+          _avatarBytes!,
+          width: 86,
+          height: 86,
+          fit: BoxFit.cover,
+        ),
+      );
+    }
     return Container(
       width: 86,
       height: 86,
@@ -388,6 +583,7 @@ class _SettingPageState extends State<SettingPage> {
     currentPasswordController.dispose();
     newPasswordController.dispose();
     confirmPasswordController.dispose();
+    _deletePasswordController.dispose();
     super.dispose();
   }
 
@@ -597,6 +793,15 @@ class _SettingPageState extends State<SettingPage> {
                               onPressed: _pickAvatar,
                               child: const Text('更換頭像'),
                             ),
+                            if (widget.isLoggedIn)
+                              TextButton.icon(
+                                onPressed: _uploadAvatarFile,
+                                icon: const Icon(
+                                  Icons.upload_file_rounded,
+                                  size: 18,
+                                ),
+                                label: const Text('從裝置上傳'),
+                              ),
                           ],
                         ),
                       ),
@@ -671,6 +876,74 @@ class _SettingPageState extends State<SettingPage> {
             },
           ),
 
+          if (widget.wellnessController != null) ...[
+            const SizedBox(height: 14),
+            AnimatedBuilder(
+              animation: widget.wellnessController!,
+              builder: (context, _) => _sectionPanel(
+                title: '健康介入偏好',
+                icon: Icons.spa_rounded,
+                accent: const Color(0xFF16A34A),
+                children: [
+                  Text(
+                    'Lv.${widget.wellnessController!.level} · ${widget.wellnessController!.points} 點 · 連續 ${widget.wellnessController!.streak} 天',
+                    style: const TextStyle(
+                      color: Color(0xFF166534),
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'AI 建議可加入每日任務，完成後的回饋會累積花園能量。',
+                    style: TextStyle(color: Color(0xFF64748B)),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          const SizedBox(height: 16),
+          _sectionPanel(
+            title: '座椅設定',
+            icon: Icons.event_seat_rounded,
+            accent: const Color(0xFF2563EB),
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.event_seat_rounded,
+                    color: Color(0xFF2563EB),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      _savedChairId == null ? '尚未選擇椅子' : '目前椅子：$_savedChairId',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: widget.isLoggedIn && !_isSelectingChair
+                        ? _changeChair
+                        : null,
+                    icon: _isSelectingChair
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.swap_horiz_rounded),
+                    label: Text(_savedChairId == null ? '選擇椅子' : '更換椅子'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                '只列出目前線上的椅子；選擇後即用於監測、入座與狀態同步。',
+                style: TextStyle(color: Color(0xFF64748B)),
+              ),
+            ],
+          ),
+
           const SizedBox(height: 16),
           _sectionPanel(
             title: '修改密碼',
@@ -742,6 +1015,25 @@ class _SettingPageState extends State<SettingPage> {
           ),
           if (widget.isLoggedIn) ...[
             const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: _isDeletingAccount ? null : _deleteAccount,
+                icon: _isDeletingAccount
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.delete_forever_rounded),
+                label: const Text('刪除帳號'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFFB91C1C),
+                  side: const BorderSide(color: Color(0xFFFCA5A5)),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
             SizedBox(
               width: double.infinity,
               child: TextButton.icon(
