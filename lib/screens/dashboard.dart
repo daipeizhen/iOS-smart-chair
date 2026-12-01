@@ -4,21 +4,11 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import '../state/chair_sync_controller.dart';
 import '../services/api_service.dart';
-import '../state/wellness_controller.dart';
 
 class DashboardPage extends StatefulWidget {
-  const DashboardPage({
-    super.key,
-    required this.controller,
-    required this.wellnessController,
-    required this.onStartStretch,
-    required this.onOpenAi,
-  });
+  const DashboardPage({super.key, required this.controller});
 
   final ChairSyncController controller;
-  final WellnessController wellnessController;
-  final VoidCallback onStartStretch;
-  final VoidCallback onOpenAi;
 
   @override
   State<DashboardPage> createState() => _DashboardPageState();
@@ -74,7 +64,6 @@ class _DashboardPageState extends State<DashboardPage> {
       if (mounted) _syncFromController();
     };
     widget.controller.addListener(_controllerListener);
-    widget.wellnessController.addListener(_controllerListener);
     _pageTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
     });
@@ -90,17 +79,12 @@ class _DashboardPageState extends State<DashboardPage> {
       _syncFromController();
       _fetch();
     }
-    if (old.wellnessController != widget.wellnessController) {
-      old.wellnessController.removeListener(_controllerListener);
-      widget.wellnessController.addListener(_controllerListener);
-    }
   }
 
   @override
   void dispose() {
     _pageTimer?.cancel();
     widget.controller.removeListener(_controllerListener);
-    widget.wellnessController.removeListener(_controllerListener);
     super.dispose();
   }
 
@@ -421,16 +405,6 @@ class _DashboardPageState extends State<DashboardPage> {
                   accent: const Color(0xFF7C3AED),
                 ),
                 _InfoCard(
-                  title: '座椅連線',
-                  value: widget.controller.chairOnline ? '線上' : '離線',
-                  icon: widget.controller.chairOnline
-                      ? Icons.wifi_rounded
-                      : Icons.wifi_off_rounded,
-                  accent: widget.controller.chairOnline
-                      ? const Color(0xFF16A34A)
-                      : const Color(0xFF64748B),
-                ),
-                _InfoCard(
                   title: '座椅電量',
                   value:
                       widget.controller.chairBattery?.label(
@@ -456,42 +430,8 @@ class _DashboardPageState extends State<DashboardPage> {
             },
           ),
 
-          const SizedBox(height: 10),
-          AnimatedBuilder(
-            animation: widget.wellnessController,
-            builder: (context, _) => Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.local_florist_rounded,
-                    color: Color(0xFF0F766E),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      '健康花園 Lv.${widget.wellnessController.level} · ${widget.wellnessController.points} 點 · 連續 ${widget.wellnessController.streak} 天',
-                      style: const TextStyle(fontWeight: FontWeight.w800),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: widget.onStartStretch,
-                    child: const Text('查看'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
           const SizedBox(height: 12),
           _buildReportSnapshot(),
-          const SizedBox(height: 12),
-          _buildHealthOverview(),
 
           const SizedBox(height: 16),
 
@@ -695,42 +635,6 @@ class _DashboardPageState extends State<DashboardPage> {
                 );
               },
             ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHealthOverview() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            '健康功能捷徑',
-            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              ActionChip(
-                avatar: const Icon(Icons.psychology_alt_rounded),
-                label: const Text('AI 建議'),
-                onPressed: widget.onOpenAi,
-              ),
-              ActionChip(
-                avatar: const Icon(Icons.local_florist_rounded),
-                label: const Text('健康花園'),
-                onPressed: widget.onStartStretch,
-              ),
-            ],
-          ),
         ],
       ),
     );

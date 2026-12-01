@@ -191,12 +191,7 @@ class _HomePageState extends State<HomePage> {
     }
 
     final pages = [
-      DashboardPage(
-        controller: widget.chairSyncController,
-        wellnessController: _wellnessController,
-        onStartStretch: () => setState(() => currentIndex = 2),
-        onOpenAi: () => setState(() => currentIndex = 1),
-      ),
+      DashboardPage(controller: widget.chairSyncController),
       AiAdvicePage(
         controller: widget.chairSyncController,
         isLoggedIn: _isLoggedIn,
