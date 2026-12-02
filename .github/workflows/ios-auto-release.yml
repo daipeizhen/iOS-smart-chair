@@ -1,0 +1,58 @@
+
+name: Smart Chair iOS Auto Build
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: smartchair-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ios:
+    runs-on: macos-26
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.8'
+          channel: stable
+          cache: true
+
+      - name: Check environment
+        run: |
+          flutter --version
+          xcodebuild -version
+          pod --version
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build iOS Release
+        run: flutter build ios --release --no-codesign
+
+      - name: Package iOS App
+        run: |
+          mkdir -p release
+          ditto -c -k --sequesterRsrc --keepParent \
+            build/ios/iphoneos/Runner.app \
+            release/SmartChair-iOS-unsigned.zip
+
+      - name: Upload iOS Build
+        uses: actions/upload-artifact@v4
+        with:
+          name: SmartChair-iOS-Build
+          path: release/SmartChair-iOS-unsigned.zip
+          retention-days: 30
+          if-no-files-found: error
