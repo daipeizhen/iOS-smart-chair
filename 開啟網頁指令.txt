@@ -1,9 +1,0 @@
-在專案根目錄安裝 Flutter 套件：
-flutter pub get
-
-macOS 啟動 iPhone 17 Pro 模擬器並執行 App：
-./scripts/start_iphone.sh
-
-macOS 啟動 iPhone 17 Pro 模擬器
-xcrun simctl boot DD0C6E70-6BCC-403D-AA68-86346562ECF4 2>/dev/null || true
-open -a Simulator --args -CurrentDeviceUDID DD0C6E70-6BCC-403D-AA68-86346562ECF4

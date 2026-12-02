@@ -6,5 +6,3 @@ xcrun simctl boot "iPhone 17 Pro"
 
 或使用腳本：
 powershell -ExecutionPolicy Bypass -File scripts/start_macos.ps1 -Device macos -ApiBaseUrl "https://sandbar-badass-subfloor.ngrok-free.dev"
-
-備註：這台 Mac 目前實際可用的桌面啟動方式仍是 macOS，若要用 iPhone 模擬器需先確認 Xcode / Simulator 已啟用。
