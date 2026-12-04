@@ -4,8 +4,10 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/api_service.dart';
+import '../widgets/chair_picker.dart';
 import '../state/wellness_controller.dart';
 
+/// 提供個人資料、座椅與帳號管理。
 class SettingPage extends StatefulWidget {
   const SettingPage({
     super.key,
@@ -24,10 +26,12 @@ class SettingPage extends StatefulWidget {
   final Future<void> Function()? onProfileChanged;
   final WellnessController? wellnessController;
 
+  // 建立此頁面的狀態物件。
   @override
   State<SettingPage> createState() => _SettingPageState();
 }
 
+// 保存表單控制器和帳號對應的設定。
 class _SettingPageState extends State<SettingPage> {
   static const List<IconData> _avatarIcons = [
     Icons.person_rounded,
@@ -76,6 +80,7 @@ class _SettingPageState extends State<SettingPage> {
   final TextEditingController _deletePasswordController =
       TextEditingController();
 
+  // 取得目前帳號的本機設定範圍。
   String get _userScope {
     final email = widget.userEmail?.trim().toLowerCase();
     if (widget.isLoggedIn && email != null && email.isNotEmpty) {
@@ -84,6 +89,7 @@ class _SettingPageState extends State<SettingPage> {
     return 'guest';
   }
 
+  // 建立帳號專屬的本機設定鍵。
   String _key(String field) => 'settings_${_userScope}_$field';
 
   int get _defaultAvatarIndex =>
@@ -95,12 +101,14 @@ class _SettingPageState extends State<SettingPage> {
 
   String get _avatarLabel => _avatarLabels[_avatarIndex % _avatarLabels.length];
 
+  // 初始化頁面資料與所需的監聽。
   @override
   void initState() {
     super.initState();
     _loadSettings();
   }
 
+  // 頁面參數改變時同步相關狀態。
   @override
   void didUpdateWidget(covariant SettingPage oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -114,6 +122,7 @@ class _SettingPageState extends State<SettingPage> {
     }
   }
 
+  // 載入本機設定並合併登入帳號的後端資料。
   Future<void> _loadSettings() async {
     final prefs = await SharedPreferences.getInstance();
     final savedChairId = await ApiService.getSavedChairId();
@@ -179,15 +188,12 @@ class _SettingPageState extends State<SettingPage> {
     }
   }
 
+  // 選擇線上座椅並通知首頁重新連線。
   Future<void> _changeChair() async {
     if (_isSelectingChair) return;
     setState(() => _isSelectingChair = true);
     try {
-      final chairs = await ApiService.getChairs();
-      final online = chairs.where((chair) {
-        return chair['online'] == true &&
-            (chair['device_id']?.toString().trim().isNotEmpty ?? false);
-      }).toList();
+      final online = selectableChairs(await ApiService.getChairs());
       if (!mounted) return;
       if (online.isEmpty) {
         ScaffoldMessenger.of(
@@ -195,46 +201,11 @@ class _SettingPageState extends State<SettingPage> {
         ).showSnackBar(const SnackBar(content: Text('目前沒有線上的椅子，請確認椅子已開機。')));
         return;
       }
-      var selected =
-          online.any((chair) => chair['device_id']?.toString() == _savedChairId)
-          ? _savedChairId
-          : online.first['device_id']?.toString();
-      final deviceId = await showDialog<String>(
+      final deviceId = await showChairPicker(
         context: context,
-        builder: (dialogContext) => StatefulBuilder(
-          builder: (context, setDialogState) => AlertDialog(
-            title: const Text('選擇椅子'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: online.map((chair) {
-                final id = chair['device_id']?.toString() ?? '';
-                final inUse = chair['username']?.toString().isNotEmpty ?? false;
-                return ListTile(
-                  leading: Icon(
-                    selected == id
-                        ? Icons.radio_button_checked_rounded
-                        : Icons.radio_button_unchecked_rounded,
-                  ),
-                  title: Text(id),
-                  subtitle: inUse ? const Text('使用中') : null,
-                  onTap: () => setDialogState(() => selected = id),
-                );
-              }).toList(),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('取消'),
-              ),
-              FilledButton(
-                onPressed: selected == null
-                    ? null
-                    : () => Navigator.pop(dialogContext, selected),
-                child: const Text('確認'),
-              ),
-            ],
-          ),
-        ),
+        chairs: online,
+        currentChairId: _savedChairId,
+        cancelLabel: '取消',
       );
       if (deviceId == null || !mounted) return;
       await ApiService.saveChairId(deviceId);
@@ -255,6 +226,7 @@ class _SettingPageState extends State<SettingPage> {
     }
   }
 
+  // 確認密碼後送出刪除帳號請求。
   Future<void> _deleteAccount() async {
     _deletePasswordController.clear();
     final confirmed = await showDialog<bool>(
@@ -314,6 +286,7 @@ class _SettingPageState extends State<SettingPage> {
     await widget.onAccountDeleted?.call();
   }
 
+  // 選取圖片並上傳為個人頭像。
   Future<void> _uploadAvatarFile() async {
     if (!widget.isLoggedIn) return;
     final result = await FilePicker.platform.pickFiles(
@@ -343,6 +316,7 @@ class _SettingPageState extends State<SettingPage> {
     ).showSnackBar(SnackBar(content: Text(resultUpload.message)));
   }
 
+  // 儲存個人資料與頭像偏好。
   Future<bool> _saveSettings() async {
     final prefs = await SharedPreferences.getInstance();
     final heightStr = heightController.text.trim();
@@ -377,6 +351,7 @@ class _SettingPageState extends State<SettingPage> {
     return true;
   }
 
+  // 開啟頭像選擇介面。
   Future<void> _pickAvatar() async {
     final selected = await showModalBottomSheet<int>(
       context: context,
@@ -464,6 +439,7 @@ class _SettingPageState extends State<SettingPage> {
     }
   }
 
+  // 驗證密碼欄位並送出更新。
   Future<void> _changePassword() async {
     final currentPassword = currentPasswordController.text;
     final newPassword = newPasswordController.text;
@@ -508,6 +484,7 @@ class _SettingPageState extends State<SettingPage> {
     }
   }
 
+  // 依頭像資料顯示圖片或預設圖示。
   Widget _buildAvatarPreview() {
     if (_avatarBytes != null) {
       return ClipRRect(
@@ -542,6 +519,7 @@ class _SettingPageState extends State<SettingPage> {
     );
   }
 
+  // 建立可切換密碼可見性的輸入欄位。
   Widget _buildPasswordField({
     required String label,
     required TextEditingController controller,
@@ -575,6 +553,7 @@ class _SettingPageState extends State<SettingPage> {
     );
   }
 
+  // 釋放元件使用的資源與監聽。
   @override
   void dispose() {
     heightController.dispose();
@@ -587,6 +566,7 @@ class _SettingPageState extends State<SettingPage> {
     super.dispose();
   }
 
+  /// 建立個人資料表單欄位。
   Widget buildTextField({
     required String label,
     required String unit,
@@ -641,6 +621,7 @@ class _SettingPageState extends State<SettingPage> {
     );
   }
 
+  // 將一組設定以帶標題的卡片呈現。
   Widget _sectionPanel({
     required String title,
     required IconData icon,
@@ -696,6 +677,7 @@ class _SettingPageState extends State<SettingPage> {
     );
   }
 
+  // 依目前狀態建立畫面。
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
@@ -904,6 +886,7 @@ class _SettingPageState extends State<SettingPage> {
 
           const SizedBox(height: 16),
           _sectionPanel(
+            // 顯示已儲存的座椅，並提供切換入口。
             title: '座椅設定',
             icon: Icons.event_seat_rounded,
             accent: const Color(0xFF2563EB),

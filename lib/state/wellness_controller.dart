@@ -8,6 +8,7 @@ import '../services/api_service.dart';
 
 /// 管理每日健康介入任務、完成紀錄、點數與連續天數。
 class WellnessController extends ChangeNotifier {
+  // 提供後端任務清單不可用時的預設伸展任務。
   static const _fallbackTasks = <WellnessTask>[
     WellnessTask(
       id: 'neck-reset',
@@ -68,16 +69,19 @@ class WellnessController extends ChangeNotifier {
   final List<WellnessRecord> records = [];
   final Set<String> _aiTaskKeys = {};
 
+  /// 提供唯讀的每日任務清單。
   List<WellnessTask> get tasks => List.unmodifiable(_dailyTasks);
   int get level => points ~/ 100 + 1;
   int get pointsInLevel => points % 100;
   double get growthProgress => pointsInLevel / 100;
 
+  /// 為目前姿勢挑選對應任務。
   WellnessTask taskForPosture(String code) => _dailyTasks.firstWhere(
     (task) => task.postureCode == code,
     orElse: () => _dailyTasks.last,
   );
 
+  /// 以任務編號查找歷史顯示名稱。
   String taskTitleForRecord(String id) =>
       _dailyTasks
           .where((task) => task.id == id)
@@ -85,6 +89,13 @@ class WellnessController extends ChangeNotifier {
           .firstOrNull ??
       '伸展任務';
 
+  /// 以本機日期統計今日完成的任務。
+  int get completedTodayCount {
+    final today = _dateKey(DateTime.now());
+    return records.where((record) => record.dateKey == today).length;
+  }
+
+  /// 查詢指定任務今天是否已完成。
   bool isCompletedToday(String taskId) => records.any(
     (record) =>
         record.taskId == taskId && record.dateKey == _dateKey(DateTime.now()),
@@ -136,6 +147,7 @@ class WellnessController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 取得後端的每日伸展計畫。
   Future<void> refreshDailyTasks() async {
     final exercises = await ApiService.getStretchPlan();
     if (exercises.isNotEmpty) {
@@ -195,12 +207,14 @@ class WellnessController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 記錄使用者目前選擇的任務。
   Future<void> acceptTask(WellnessTask task) async {
     activeTaskId = task.id;
     await _persist();
     notifyListeners();
   }
 
+  /// 清除目前進行中的任務。
   Future<void> cancelTask() async {
     activeTaskId = null;
     await _persist();
@@ -246,10 +260,13 @@ class WellnessController extends ChangeNotifier {
     return true;
   }
 
+  // 依帳號隔離本機花園資料。
   String _key(String field) => 'wellness_${_scope}_$field';
+  // 將日期轉為完成紀錄使用的年月日格式。
   String _dateKey(DateTime date) =>
       '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 
+  // 解析本機儲存的任務完成紀錄。
   List<WellnessRecord> _decodeRecords(String? raw) {
     if (raw == null || raw.isEmpty) return [];
     try {
@@ -268,6 +285,7 @@ class WellnessController extends ChangeNotifier {
     }
   }
 
+  // 依每日完成紀錄重算連續天數。
   void _recalculateStreak() {
     final days = records.map((record) => record.dateKey).toSet();
     var date = DateTime.now();
@@ -279,6 +297,7 @@ class WellnessController extends ChangeNotifier {
     streak = count;
   }
 
+  // 將花園進度與完成紀錄儲存到本機。
   Future<void> _persist() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_key('points'), points);

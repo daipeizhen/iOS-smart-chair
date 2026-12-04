@@ -1,6 +1,5 @@
 import Flutter
 import UIKit
 
-class SceneDelegate: FlutterSceneDelegate {
-
-}
+// 使用 Flutter 提供的場景生命週期處理。
+class SceneDelegate: FlutterSceneDelegate {}

@@ -35,6 +35,7 @@ class WellnessRecord {
   final String feedback;
   final int points;
 
+  /// 將完成紀錄轉成可儲存的欄位。
   Map<String, dynamic> toJson() => {
     'taskId': taskId,
     'dateKey': dateKey,
@@ -43,6 +44,7 @@ class WellnessRecord {
     'points': points,
   };
 
+  /// 將本機儲存的欄位還原成任務完成紀錄。
   factory WellnessRecord.fromJson(Map<String, dynamic> json) => WellnessRecord(
     taskId: json['taskId']?.toString() ?? '',
     dateKey: json['dateKey']?.toString() ?? '',

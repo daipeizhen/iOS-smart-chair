@@ -1,10 +1,11 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// 集中管理後端請求、本機認證與回應轉換。
 class ApiService {
   static const Duration _aiAdviceTimeout = Duration(seconds: 90);
   static const bool _debugHeadersEnabled = bool.fromEnvironment(
@@ -12,8 +13,8 @@ class ApiService {
     defaultValue: false,
   );
 
-  static bool get shouldLogHeadersDebug =>
-      kDebugMode && _debugHeadersEnabled;
+  /// 依執行模式決定是否記錄認證狀態。
+  static bool get shouldLogHeadersDebug => kDebugMode && _debugHeadersEnabled;
 
   // 可透過 --dart-define=API_BASE_URL=... 覆蓋，避免寫死在程式中
   static const String baseUrl = String.fromEnvironment(
@@ -24,6 +25,7 @@ class ApiService {
   static const String apiPrefix = '/api';
   static const String authTokenOverride = String.fromEnvironment('AUTH_TOKEN');
 
+  // 組合設定的後端根網址和 API 路徑。
   static String _apiBaseUrl() {
     final trimmed = baseUrl.endsWith('/')
         ? baseUrl.substring(0, baseUrl.length - 1)
@@ -64,7 +66,10 @@ class ApiService {
     'sedentary': '高風險',
   };
 
+  /// 將姿勢代碼轉成中文名稱。
   static String toDisplayName(String code) => _displayNames[code] ?? code;
+
+  /// 將中文姿勢名稱或代碼統一為後端代碼。
   static String toPostureCode(String? value, {String fallback = ''}) {
     final normalized = value?.trim().toLowerCase() ?? '';
     for (final entry in _displayNames.entries) {
@@ -75,9 +80,13 @@ class ApiService {
     return fallback.trim();
   }
 
+  /// 取得姿勢代碼的預設分數。
   static int toScore(String code) => _scores[code] ?? 70;
+
+  /// 取得姿勢代碼的風險文字。
   static String toRisk(String code) => _risks[code] ?? '未知';
 
+  /// 依姿勢代碼取得畫面配色。
   static Color postureColor(String code) => switch (code) {
     'normal' || '姿勢正常' => const Color(0xFF16A34A),
     'forward' || '頭部前傾' || '身體前傾' => const Color(0xFFDC2626),
@@ -89,6 +98,7 @@ class ApiService {
   };
 
   // ── Token 管理 ──────────────────────────────────────────────
+  /// 讀取目前的登入權杖。
   static Future<String?> getToken() async {
     final prefs = await SharedPreferences.getInstance();
     final savedToken = prefs.getString('auth_token');
@@ -98,22 +108,26 @@ class ApiService {
     return authTokenOverride.isNotEmpty ? authTokenOverride : null;
   }
 
+  /// 讀取本機記住的帳號信箱。
   static Future<String?> getUserEmail() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getString('user_email');
   }
 
+  /// 依權杖判斷是否已有登入資料。
   static Future<bool> isLoggedIn() async {
     final token = await getToken();
     return token != null && token.isNotEmpty;
   }
 
+  // 保存登入權杖及帳號信箱。
   static Future<void> _saveAuth(String token, String email) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('auth_token', token);
     await prefs.setString('user_email', email);
   }
 
+  /// 移除本機登入權杖與帳號信箱。
   static Future<void> logout() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('auth_token');
@@ -126,11 +140,13 @@ class ApiService {
     return prefs.getString('last_chair_device_id');
   }
 
+  /// 保存使用者選擇的座椅編號。
   static Future<void> saveChairId(String deviceId) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('last_chair_device_id', deviceId);
   }
 
+  // 組合後端請求標頭並在需要時加入認證。
   static Future<Map<String, String>> _headers({bool auth = false}) async {
     final token = await getToken();
     final headers = <String, String>{
@@ -148,6 +164,7 @@ class ApiService {
     return headers;
   }
 
+  // 組合後端端點與查詢參數。
   static Uri _buildApiUri(String path, {Map<String, String>? queryParameters}) {
     final normalizedPath = path.startsWith('/') ? path.substring(1) : path;
     final uri = Uri.parse('${_apiBaseUrl()}$apiPrefix/$normalizedPath');
@@ -158,6 +175,7 @@ class ApiService {
     return uri.replace(queryParameters: mergedQuery);
   }
 
+  // 解析 JSON 物件並處理無法解析的回應。
   static Map<String, dynamic>? _decodeJsonMap(String body) {
     try {
       final decoded = jsonDecode(body);
@@ -167,6 +185,7 @@ class ApiService {
     }
   }
 
+  // 從不同回應欄位取得錯誤代碼。
   static String? _extractErrorCode(Map<String, dynamic>? data) {
     if (data == null) return null;
     final candidates = [data['error_code'], data['errorCode'], data['code']];
@@ -179,6 +198,7 @@ class ApiService {
     return null;
   }
 
+  // 從後端回應取出可呈現的訊息。
   static String _extractMessage(Map<String, dynamic>? data, String fallback) {
     if (data == null) return fallback;
     final candidates = [
@@ -200,6 +220,7 @@ class ApiService {
     return fallback;
   }
 
+  // 擷取後端回應中的通知陣列。
   static List<Map<String, dynamic>> _decodeNotificationList(String body) {
     try {
       final decoded = jsonDecode(body);
@@ -228,6 +249,7 @@ class ApiService {
     return [];
   }
 
+  /// 查詢帳號是否已被使用。
   static Future<bool> usernameExists(String username) async {
     try {
       final res = await http
@@ -252,6 +274,7 @@ class ApiService {
   }
 
   // ── 認證 ────────────────────────────────────────────────────
+  /// 驗證帳號密碼並保存成功登入的權杖。
   static Future<
     ({bool success, String message, String? email, String? errorCode})
   >
@@ -326,6 +349,7 @@ class ApiService {
     }
   }
 
+  /// 建立新帳號並處理後端的註冊結果。
   static Future<
     ({bool success, String message, String? email, String? errorCode})
   >
@@ -411,6 +435,7 @@ class ApiService {
     }
   }
 
+  /// 讀取目前登入帳號的個人資料。
   static Future<Map<String, dynamic>?> getMe() async {
     try {
       final res = await http
@@ -427,6 +452,7 @@ class ApiService {
   }
 
   // ── 坐姿 ────────────────────────────────────────────────────
+  /// 取得後端最新一筆姿勢資料。
   static Future<Map<String, dynamic>?> getLatestPosture() async {
     try {
       if (!await isLoggedIn()) {
@@ -450,6 +476,7 @@ class ApiService {
     }
   }
 
+  /// 取得指定筆數的坐姿歷史。
   static Future<List<Map<String, dynamic>>> getPostureHistory({
     int limit = 50,
   }) async {
@@ -478,6 +505,7 @@ class ApiService {
   }
 
   // ── AI 建議 ──────────────────────────────────────────────────
+  /// 以有效姿勢與症狀組合 AI 請求。
   static Map<String, dynamic> buildAdviceRequestBody({
     String? postureCode,
     required String userMessage,
@@ -497,6 +525,7 @@ class ApiService {
     return body;
   }
 
+  /// 送出 AI 請求並取得建議與推薦伸展。
   static Future<
     ({
       bool success,
@@ -639,6 +668,7 @@ class ApiService {
     }
   }
 
+  // 解析後端提供的伸展清單。
   static List<Map<String, dynamic>> _decodeRecommendedExercises(Object? value) {
     if (value is! List) return [];
     return value
@@ -654,6 +684,7 @@ class ApiService {
   }
 
   // ── 通知 ────────────────────────────────────────────────────
+  /// 取得登入帳號的通知歷史。
   static Future<List<Map<String, dynamic>>> getNotificationHistory({
     int limit = 50,
   }) async {
@@ -701,7 +732,7 @@ class ApiService {
 
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body) as Map<String, dynamic>;
-        // 可選：更新本地存儲的 userEmail（若後端回傳了更新後的 email）
+        // 後端回傳新信箱時，同步更新本機資料。
         if (data['email'] != null) {
           await _saveAuth(await getToken() ?? '', data['email'] as String);
         }
@@ -712,6 +743,7 @@ class ApiService {
     }
   }
 
+  /// 驗證並組合索取驗證碼的欄位。
   static Map<String, String> forgotPasswordRequestPayload({
     required String username,
     required String email,
@@ -726,6 +758,7 @@ class ApiService {
     return {'email': safeEmail, 'username': safeUsername};
   }
 
+  /// 驗證並組合驗證碼與新密碼。
   static Map<String, String> forgotPasswordVerifyPayload({
     required String username,
     required String code,
@@ -834,6 +867,7 @@ class ApiService {
     }
   }
 
+  /// 送出目前密碼與新密碼以更新帳號。
   static Future<({bool success, String message})> changePassword({
     required String currentPassword,
     required String newPassword,
@@ -877,6 +911,7 @@ class ApiService {
     }
   }
 
+  /// 更新個人頭像設定。
   static Future<({bool success, String message})> updateAvatar(
     Map<String, dynamic> updates,
   ) async {
@@ -914,6 +949,7 @@ class ApiService {
   }
 
   // ── 座椅佔用 ──────────────────────────────────────────────────────────────
+  /// 向後端登記使用指定座椅。
   static Future<({bool success, bool calibrated, String message})>
   chairCheckin({String? deviceId}) async {
     try {
@@ -949,6 +985,7 @@ class ApiService {
     }
   }
 
+  /// 啟動座椅校正並輪詢校正結果。
   static Future<({bool success, String message, bool calibrated, int? samples})>
   calibrateChairAuto() async {
     try {
@@ -1022,6 +1059,7 @@ class ApiService {
     }
   }
 
+  /// 向後端登記離開座椅。
   static Future<void> chairCheckout() async {
     try {
       await http
@@ -1033,6 +1071,7 @@ class ApiService {
     } catch (_) {}
   }
 
+  /// 讀取所選座椅的使用及連線狀態。
   static Future<Map<String, dynamic>?> getChairStatus({
     String? deviceId,
   }) async {
@@ -1121,6 +1160,7 @@ class ApiService {
     }
   }
 
+  /// 讀取帳號的花園進度。
   static Future<Map<String, dynamic>?> getWellnessGarden() async {
     try {
       final response = await http
@@ -1137,6 +1177,7 @@ class ApiService {
     }
   }
 
+  /// 讀取帳號的健康任務歷史。
   static Future<List<Map<String, dynamic>>> getWellnessHistory({
     int days = 30,
   }) async {
@@ -1184,6 +1225,7 @@ class ApiService {
         .toList();
   }
 
+  /// 上傳頭像圖片並讀取後端回傳的網址。
   static Future<({bool success, String message, String? avatarUrl})>
   uploadAvatar({required Uint8List bytes, required String filename}) async {
     try {
@@ -1219,6 +1261,7 @@ class ApiService {
     }
   }
 
+  /// 下載個人頭像圖片供畫面顯示。
   static Future<Uint8List?> loadAvatarBytes(String avatarUrl) async {
     try {
       final response = await http

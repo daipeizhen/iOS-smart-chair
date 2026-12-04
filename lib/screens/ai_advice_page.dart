@@ -4,6 +4,7 @@ import '../services/api_service.dart';
 import '../state/chair_sync_controller.dart';
 import '../state/wellness_controller.dart';
 
+/// 顯示依姿勢與症狀取得的 AI 建議。
 class AiAdvicePage extends StatefulWidget {
   const AiAdvicePage({
     super.key,
@@ -16,10 +17,12 @@ class AiAdvicePage extends StatefulWidget {
   final bool isLoggedIn;
   final WellnessController wellnessController;
 
+  // 建立此頁面的狀態物件。
   @override
   State<AiAdvicePage> createState() => _AiAdvicePageState();
 }
 
+// 保存建議文字、症狀輸入與推薦伸展。
 class _AiAdvicePageState extends State<AiAdvicePage> {
   final TextEditingController _userMessageController = TextEditingController();
   bool _adviceVisible = false;
@@ -29,11 +32,13 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
 
   late final VoidCallback _controllerListener;
 
+  // 將目前顯示的姿勢轉成後端代碼。
   String get _currentPostureCode => ApiService.toPostureCode(
     widget.controller.postureLabel,
     fallback: widget.controller.postureCode,
   );
 
+  // 初始化頁面資料與所需的監聽。
   @override
   void initState() {
     super.initState();
@@ -44,6 +49,7 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
     _syncFromController();
   }
 
+  // 頁面參數改變時同步相關狀態。
   @override
   void didUpdateWidget(covariant AiAdvicePage oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -54,6 +60,7 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
     }
   }
 
+  // 釋放元件使用的資源與監聽。
   @override
   void dispose() {
     _userMessageController.dispose();
@@ -61,6 +68,7 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
     super.dispose();
   }
 
+  // 接收座椅控制器更新的姿勢。
   void _syncFromController() {
     final postureCode = _currentPostureCode;
     if (postureCode.isEmpty && !_adviceVisible) {
@@ -68,6 +76,7 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
     }
   }
 
+  // 送出目前姿勢與症狀並處理推薦結果。
   Future<void> _requestAgentAdvice() async {
     if (_isFetchingAdvice) return;
 
@@ -85,11 +94,7 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
     if (postureCode.isEmpty && safeMessage.isEmpty) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(
-        const SnackBar(
-          content: Text('請輸入症狀描述，或等待姿勢同步後再取得建議。'),
-        ),
-      );
+      ).showSnackBar(const SnackBar(content: Text('請輸入症狀描述，或等待姿勢同步後再取得建議。')));
       return;
     }
 
@@ -142,6 +147,7 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
     }
   }
 
+  // 開啟推薦伸展的外部連結。
   Future<void> _openExercise(Map<String, dynamic> exercise) async {
     final rawUrl = exercise['youtube_url']?.toString().trim() ?? '';
     final uri = Uri.tryParse(rawUrl);
@@ -159,6 +165,7 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
     }
   }
 
+  // 將推薦伸展整理成可操作的卡片。
   Widget _buildExerciseCards() {
     if (_recommendedExercises.isEmpty) return const SizedBox.shrink();
     return Column(
@@ -246,6 +253,7 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
     );
   }
 
+  // 將建議文字分段顯示。
   Widget _buildAdviceText(String text) {
     const baseStyle = TextStyle(
       fontSize: 14,
@@ -273,6 +281,7 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
     return Text.rich(TextSpan(style: baseStyle, children: spans));
   }
 
+  // 依目前狀態建立畫面。
   @override
   Widget build(BuildContext context) {
     final postureCode = _currentPostureCode;
@@ -494,12 +503,14 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
   }
 }
 
+// 顯示教練建議區的圖示和文字。
 class _CoachChip extends StatelessWidget {
   const _CoachChip({required this.label, required this.icon});
 
   final String label;
   final IconData icon;
 
+  // 依目前狀態建立畫面。
   @override
   Widget build(BuildContext context) {
     return Container(

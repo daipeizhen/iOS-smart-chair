@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../state/chair_sync_controller.dart';
 import '../state/wellness_controller.dart';
 
+/// 顯示座椅提醒與健康活動摘要。
 class NotificationPage extends StatefulWidget {
   const NotificationPage({
     super.key,
@@ -12,13 +13,16 @@ class NotificationPage extends StatefulWidget {
   final ChairSyncController controller;
   final WellnessController? wellnessController;
 
+  // 建立此頁面的狀態物件。
   @override
   State<NotificationPage> createState() => _NotificationPageState();
 }
 
+// 保存通知分類篩選。
 class _NotificationPageState extends State<NotificationPage> {
   String _selectedFilter = '提醒';
 
+  // 判斷通知是否符合目前所選分類。
   bool _matchesFilter(Map<String, dynamic> item) {
     final kind = item['kind']?.toString();
     if (_selectedFilter == '周報') return kind == 'weekly';
@@ -29,6 +33,7 @@ class _NotificationPageState extends State<NotificationPage> {
     return category == '警示' || category == '提醒';
   }
 
+  // 以既有的通知顏色判斷分類。
   String _categoryFromColor(Color color) {
     // 大致根據顏色判定警示、提醒或週報：
     // 紅/橘 -> 警示，紫/藍 -> 提醒，青色 -> 週報，其他 -> 其它
@@ -45,6 +50,7 @@ class _NotificationPageState extends State<NotificationPage> {
     return '其它';
   }
 
+  // 依通知標題選擇對應的姿勢圖示。
   IconData _postureIcon(String title) {
     if (title == '週報') return Icons.auto_awesome_rounded;
     switch (title) {
@@ -69,6 +75,7 @@ class _NotificationPageState extends State<NotificationPage> {
     }
   }
 
+  // 依目前狀態建立畫面。
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
@@ -80,6 +87,7 @@ class _NotificationPageState extends State<NotificationPage> {
             .where(_matchesFilter)
             .toList();
 
+        // 下拉時透過座椅同步控制器重新取得通知。
         return RefreshIndicator(
           onRefresh: widget.controller.refreshFromServer,
           child: ListView(
@@ -112,7 +120,7 @@ class _NotificationPageState extends State<NotificationPage> {
                     Text(
                       widget.wellnessController == null
                           ? '此處列出已記錄的坐姿狀態，方便快速回看異常類型。'
-                          : '今日已完成 ${widget.wellnessController!.records.where((r) => r.dateKey == _todayKey()).length} 個健康介入任務',
+                          : '今日已完成 ${widget.wellnessController!.completedTodayCount} 個健康介入任務',
                       style: TextStyle(color: Colors.white70, fontSize: 13),
                     ),
                     const SizedBox(height: 12),
@@ -232,7 +240,6 @@ class _NotificationPageState extends State<NotificationPage> {
                               fontWeight: FontWeight.w800,
                             ),
                           ),
-                          // status dot removed per request
                         ],
                       ),
                     ],
@@ -246,11 +253,7 @@ class _NotificationPageState extends State<NotificationPage> {
     );
   }
 
-  String _todayKey() {
-    final now = DateTime.now();
-    return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-  }
-
+  // 依通知類型呈現一般訊息或週報段落。
   Widget _buildMessage(String message, {required bool isWeeklyReport}) {
     if (!isWeeklyReport) {
       return Text(

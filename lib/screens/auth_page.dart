@@ -1,15 +1,20 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
+import '../widgets/chair_picker.dart';
 
+/// 區分登入與註冊表單。
 enum AuthMode { login, register }
 
+// 決定將登入錯誤顯示在哪個欄位。
 enum _LoginErrorKind { unknown, username, password }
 
+/// 提供登入與註冊入口並回傳驗證結果。
 class AuthPage extends StatefulWidget {
   const AuthPage({super.key, required this.initialMode});
 
   final AuthMode initialMode;
 
+  /// 依註冊模式與帳號查詢結果取得提示。
   static String usernameValidationMessage({
     required bool isRegisterMode,
     required bool usernameExists,
@@ -20,10 +25,12 @@ class AuthPage extends StatefulWidget {
     return '';
   }
 
+  // 建立此頁面的狀態物件。
   @override
   State<AuthPage> createState() => _AuthPageState();
 }
 
+// 保存表單、驗證流程與座椅選擇狀態。
 class _AuthPageState extends State<AuthPage> {
   final _formKey = GlobalKey<FormState>();
   final _usernameController = TextEditingController();
@@ -45,6 +52,7 @@ class _AuthPageState extends State<AuthPage> {
   String? _selectedChairId;
   bool _isLoadingChairs = false;
 
+  // 初始化頁面資料與所需的監聽。
   @override
   void initState() {
     super.initState();
@@ -52,6 +60,7 @@ class _AuthPageState extends State<AuthPage> {
     _loadSavedChair();
   }
 
+  // 釋放元件使用的資源與監聽。
   @override
   void dispose() {
     _usernameController.dispose();
@@ -71,73 +80,18 @@ class _AuthPageState extends State<AuthPage> {
   String get _subtitle =>
       _mode == AuthMode.login ? '登入後即可查看你的智慧座椅資料' : '註冊後即可開始使用完整功能';
 
+  // 載入上次儲存的座椅編號。
   Future<void> _loadSavedChair() async {
     final chairId = await ApiService.getSavedChairId();
     if (mounted) setState(() => _selectedChairId = chairId);
   }
 
-  Future<String?> _showChairPicker(List<Map<String, dynamic>> chairs) async {
-    var selectedId =
-        chairs.any(
-          (chair) => chair['device_id']?.toString() == _selectedChairId,
-        )
-        ? _selectedChairId
-        : chairs.first['device_id']?.toString();
-    return showDialog<String>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('選擇椅子'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: chairs.map((chair) {
-                final deviceId = chair['device_id']?.toString() ?? '';
-                final inUse = chair['username']?.toString().isNotEmpty ?? false;
-                return ListTile(
-                  onTap: deviceId.isEmpty
-                      ? null
-                      : () => setDialogState(() => selectedId = deviceId),
-                  leading: Icon(
-                    selectedId == deviceId
-                        ? Icons.radio_button_checked_rounded
-                        : Icons.radio_button_unchecked_rounded,
-                  ),
-                  title: Text(deviceId),
-                  subtitle: inUse ? const Text('使用中') : null,
-                );
-              }).toList(),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('稍後再選'),
-            ),
-            FilledButton(
-              onPressed: selectedId == null
-                  ? null
-                  : () => Navigator.pop(dialogContext, selectedId),
-              child: const Text('確認'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
+  // 查詢線上座椅並儲存使用者的選擇。
   Future<void> _chooseChair({bool promptAfterAuth = false}) async {
     if (_isLoadingChairs) return;
     setState(() => _isLoadingChairs = true);
     try {
-      final chairs = await ApiService.getChairs();
-      final onlineChairs = chairs
-          .where(
-            (chair) =>
-                chair['online'] == true &&
-                (chair['device_id']?.toString().trim().isNotEmpty ?? false),
-          )
-          .toList();
+      final onlineChairs = selectableChairs(await ApiService.getChairs());
       if (!mounted) return;
       if (onlineChairs.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -150,6 +104,7 @@ class _AuthPageState extends State<AuthPage> {
         return;
       }
       final savedChairId = await ApiService.getSavedChairId();
+      if (!mounted) return;
       if (promptAfterAuth &&
           onlineChairs.any(
             (chair) => chair['device_id']?.toString() == savedChairId,
@@ -157,7 +112,12 @@ class _AuthPageState extends State<AuthPage> {
         setState(() => _selectedChairId = savedChairId);
         return;
       }
-      final selectedId = await _showChairPicker(onlineChairs);
+      final selectedId = await showChairPicker(
+        context: context,
+        chairs: onlineChairs,
+        currentChairId: _selectedChairId,
+        cancelLabel: '稍後再選',
+      );
       if (!mounted || selectedId == null) return;
       await ApiService.saveChairId(selectedId);
       if (mounted) setState(() => _selectedChairId = selectedId);
@@ -172,6 +132,7 @@ class _AuthPageState extends State<AuthPage> {
     }
   }
 
+  // 驗證表單後送出登入或註冊請求。
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -258,6 +219,7 @@ class _AuthPageState extends State<AuthPage> {
     }
   }
 
+  // 顯示索取驗證碼與重設密碼的兩階段對話框。
   Future<void> _showForgotPasswordDialog() async {
     _forgotPasswordEmailController.text = _emailController.text.trim();
     _forgotPasswordUsernameController.text = _usernameController.text.trim();
@@ -265,7 +227,7 @@ class _AuthPageState extends State<AuthPage> {
     _forgotPasswordNewPasswordController.clear();
     _forgotPasswordConfirmPasswordController.clear();
 
-    // step 1 = 輸入帳號＋Email 索取驗證碼；step 2 = 輸入驗證碼＋新密碼完成重設
+    // 先輸入帳號與信箱索取驗證碼，再用驗證碼設定新密碼。
     var step = 1;
     var isBusy = false;
     var dialogError = '';
@@ -428,6 +390,7 @@ class _AuthPageState extends State<AuthPage> {
     );
   }
 
+  // 從登入失敗訊息判斷錯誤欄位。
   _LoginErrorKind _classifyLoginError(String message) {
     final normalized = message.toLowerCase();
     if (normalized.contains('無此帳戶') ||
@@ -454,6 +417,7 @@ class _AuthPageState extends State<AuthPage> {
     return _LoginErrorKind.unknown;
   }
 
+  // 依目前狀態建立畫面。
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -520,6 +484,7 @@ class _AuthPageState extends State<AuthPage> {
                       ),
                       const SizedBox(height: 16),
 
+                      // 登入頁保留整行空間顯示目前的座椅編號。
                       if (_mode == AuthMode.login) ...[
                         Container(
                           width: double.infinity,
@@ -582,7 +547,7 @@ class _AuthPageState extends State<AuthPage> {
                         const SizedBox(height: 12),
                       ],
 
-                      // 帳號（登入 & 註冊都需要）
+                      // 登入與註冊都需要帳號。
                       TextFormField(
                         controller: _usernameController,
                         onChanged: (_) {
@@ -746,7 +711,6 @@ class _AuthPageState extends State<AuthPage> {
                                   _emailController.clear();
                                   _passwordController.clear();
                                   _confirmPasswordController.clear();
-                                  // height/weight removed from registration
                                   _obscurePassword = true;
                                   _obscureConfirmPassword = true;
                                   _usernameServerError = '';

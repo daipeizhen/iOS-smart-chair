@@ -16,21 +16,25 @@ class HealthGardenPage extends StatefulWidget {
   final WellnessController controller;
   final String postureCode;
 
+  // 建立此頁面的狀態物件。
   @override
   State<HealthGardenPage> createState() => _HealthGardenPageState();
 }
 
+// 管理伸展倒數、完成回報與花園畫面。
 class _HealthGardenPageState extends State<HealthGardenPage> {
   Timer? _timer;
   int _remainingSeconds = 0;
   bool _isCompleting = false;
 
+  // 釋放元件使用的資源與監聽。
   @override
   void dispose() {
     _timer?.cancel();
     super.dispose();
   }
 
+  // 開始伸展任務並顯示倒數流程。
   Future<void> _startTask(WellnessTask task) async {
     if (widget.controller.isCompletedToday(task.id)) {
       _showMessage('這項任務今天已完成，明天再來照顧花園吧！');
@@ -146,6 +150,7 @@ class _HealthGardenPageState extends State<HealthGardenPage> {
     }
   }
 
+  // 儲存伸展完成回饋並更新畫面。
   Future<void> _completeTask(WellnessTask task, String feedback) async {
     if (_isCompleting || widget.controller.isCompletedToday(task.id)) return;
     setState(() => _isCompleting = true);
@@ -158,10 +163,12 @@ class _HealthGardenPageState extends State<HealthGardenPage> {
     _showMessage(success ? '太棒了！已為花園補充能量 🌱' : '任務回報失敗，請確認網路後重試。');
   }
 
+  // 在頁面下方顯示任務操作結果。
   void _showMessage(String message) => ScaffoldMessenger.of(
     context,
   ).showSnackBar(SnackBar(content: Text(message)));
 
+  // 依目前狀態建立畫面。
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
@@ -270,7 +277,7 @@ class _HealthGardenPageState extends State<HealthGardenPage> {
                       ),
                       const Spacer(),
                       Text(
-                        '今日完成 ${controller.records.where((r) => r.dateKey == _todayKey()).length} 項',
+                        '今日完成 ${controller.completedTodayCount} 項',
                         style: const TextStyle(color: Colors.white70),
                       ),
                     ],
@@ -330,6 +337,7 @@ class _HealthGardenPageState extends State<HealthGardenPage> {
     );
   }
 
+  // 顯示單項伸展任務及目前可用操作。
   Widget _taskCard(WellnessTask task, WellnessController controller) {
     final completed = controller.isCompletedToday(task.id);
     final recommended = task.postureCode == widget.postureCode && !completed;
@@ -389,10 +397,5 @@ class _HealthGardenPageState extends State<HealthGardenPage> {
               ),
       ),
     );
-  }
-
-  String _todayKey() {
-    final now = DateTime.now();
-    return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
   }
 }

@@ -5,15 +5,18 @@ import 'package:flutter/material.dart';
 import '../state/chair_sync_controller.dart';
 import '../services/api_service.dart';
 
+/// 顯示座椅即時狀態、校正與摘要。
 class DashboardPage extends StatefulWidget {
   const DashboardPage({super.key, required this.controller});
 
   final ChairSyncController controller;
 
+  // 建立此頁面的狀態物件。
   @override
   State<DashboardPage> createState() => _DashboardPageState();
 }
 
+// 保存畫面目前顯示的姿勢與操作狀態。
 class _DashboardPageState extends State<DashboardPage> {
   bool _isLoading = false;
   bool _isCalibrating = false;
@@ -28,6 +31,7 @@ class _DashboardPageState extends State<DashboardPage> {
   String _risk = '尚無資料';
   Color _color = const Color(0xFF64748B);
 
+  // 統計本機日期內的姿勢提醒。
   int get _todayReminderCount {
     final now = DateTime.now();
     return widget.controller.notifications.where((item) {
@@ -40,6 +44,7 @@ class _DashboardPageState extends State<DashboardPage> {
     }).length;
   }
 
+  // 將目前使用時間格式化供畫面顯示。
   String get _pageElapsedText {
     final sessionOpenedAt = widget.controller.sessionOpenedAt;
     if (sessionOpenedAt == null) return '0秒';
@@ -57,6 +62,7 @@ class _DashboardPageState extends State<DashboardPage> {
     return '$seconds秒';
   }
 
+  // 初始化頁面資料與所需的監聽。
   @override
   void initState() {
     super.initState();
@@ -70,6 +76,7 @@ class _DashboardPageState extends State<DashboardPage> {
     _syncFromController();
   }
 
+  // 頁面參數改變時同步相關狀態。
   @override
   void didUpdateWidget(DashboardPage old) {
     super.didUpdateWidget(old);
@@ -81,6 +88,7 @@ class _DashboardPageState extends State<DashboardPage> {
     }
   }
 
+  // 釋放元件使用的資源與監聽。
   @override
   void dispose() {
     _pageTimer?.cancel();
@@ -88,6 +96,7 @@ class _DashboardPageState extends State<DashboardPage> {
     super.dispose();
   }
 
+  // 讀取最新座椅狀態並更新儀表板。
   void _syncFromController() {
     setState(() {
       _postureDisplay = widget.controller.postureLabel.isNotEmpty
@@ -129,6 +138,7 @@ class _DashboardPageState extends State<DashboardPage> {
     });
   }
 
+  // 在座椅狀態改變時提示重新入座。
   Future<void> _promptRecheckIn() async {
     final shouldCheckin = await showDialog<bool>(
       context: context,
@@ -166,6 +176,7 @@ class _DashboardPageState extends State<DashboardPage> {
     }
   }
 
+  // 手動要求控制器同步最新座椅狀態。
   Future<void> _fetch() async {
     if (_isLoading) return;
     setState(() => _isLoading = true);
@@ -183,6 +194,7 @@ class _DashboardPageState extends State<DashboardPage> {
     if (mounted) setState(() => _isLoading = false);
   }
 
+  // 執行座椅自動校正並呈現結果。
   Future<void> _calibrateAuto() async {
     if (_isCalibrating) return;
 
@@ -228,6 +240,7 @@ class _DashboardPageState extends State<DashboardPage> {
     }
   }
 
+  // 依目前狀態建立畫面。
   @override
   Widget build(BuildContext context) {
     final hasData = _postureCode.isNotEmpty;
@@ -489,6 +502,7 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
+  // 彙整目前的坐姿報告摘要。
   Widget _buildReportSnapshot() {
     final counts = <String, int>{};
     final labels = <String, String>{};
@@ -640,6 +654,7 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
+  // 依姿勢代碼選擇圖示。
   IconData _postureIcon(String code) => switch (code) {
     'normal' => Icons.check_circle_rounded,
     'forward' => Icons.accessibility_new_rounded,
@@ -650,12 +665,14 @@ class _DashboardPageState extends State<DashboardPage> {
   };
 }
 
+// 呈現摘要中的單一統計值。
 class _ReportMetric extends StatelessWidget {
   const _ReportMetric({required this.label, required this.value});
 
   final String label;
   final String value;
 
+  // 依目前狀態建立畫面。
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -682,6 +699,7 @@ class _ReportMetric extends StatelessWidget {
   }
 }
 
+// 呈現帶圖示的狀態卡片。
 class _InfoCard extends StatelessWidget {
   const _InfoCard({
     required this.title,
@@ -695,6 +713,7 @@ class _InfoCard extends StatelessWidget {
   final IconData icon;
   final Color accent;
 
+  // 依目前狀態建立畫面。
   @override
   Widget build(BuildContext context) {
     return Container(

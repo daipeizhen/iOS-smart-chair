@@ -5,18 +5,22 @@ import 'screens/home_page.dart';
 import 'state/chair_sync_controller.dart';
 import 'state/wellness_controller.dart';
 
+/// 啟動 Flutter 並掛載智慧座椅應用程式。
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const SmartChairApp());
 }
 
+/// 保存全站共用的狀態控制器。
 class SmartChairApp extends StatefulWidget {
   const SmartChairApp({super.key});
 
+  // 建立此頁面的狀態物件。
   @override
   State<SmartChairApp> createState() => _SmartChairAppState();
 }
 
+// 管理控制器生命週期與全站主題。
 class _SmartChairAppState extends State<SmartChairApp> {
   late final ChairSyncController chairSyncController;
   late final WellnessController wellnessController;
@@ -27,6 +31,7 @@ class _SmartChairAppState extends State<SmartChairApp> {
     fontFamilyFallback: _fontFallback,
   );
 
+  // 初始化頁面資料與所需的監聽。
   @override
   void initState() {
     super.initState();
@@ -34,6 +39,7 @@ class _SmartChairAppState extends State<SmartChairApp> {
     wellnessController = WellnessController();
   }
 
+  // 釋放元件使用的資源與監聽。
   @override
   void dispose() {
     chairSyncController.dispose();
@@ -41,6 +47,7 @@ class _SmartChairAppState extends State<SmartChairApp> {
     super.dispose();
   }
 
+  // 依目前狀態建立畫面。
   @override
   Widget build(BuildContext context) {
     final colorScheme = ColorScheme.fromSeed(

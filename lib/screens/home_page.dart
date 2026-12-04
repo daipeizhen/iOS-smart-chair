@@ -13,6 +13,7 @@ import 'ai_advice_page.dart';
 import 'health_garden_page.dart';
 import '../state/wellness_controller.dart';
 
+/// 銜接帳號入口和登入後的各功能頁。
 class HomePage extends StatefulWidget {
   const HomePage({
     super.key,
@@ -23,10 +24,12 @@ class HomePage extends StatefulWidget {
   final ChairSyncController chairSyncController;
   final WellnessController? wellnessController;
 
+  // 建立此頁面的狀態物件。
   @override
   State<HomePage> createState() => _HomePageState();
 }
 
+// 保存登入狀態、分頁與座椅入座資訊。
 class _HomePageState extends State<HomePage> {
   int currentIndex = 0;
   int _authRefreshVersion = 0;
@@ -45,18 +48,21 @@ class _HomePageState extends State<HomePage> {
     {'icon': Icons.notifications_active_rounded, 'label': '通知', 'hint': '提醒中心'},
   ];
 
+  // 初始化頁面資料與所需的監聽。
   @override
   void initState() {
     super.initState();
     _refreshAuthState();
   }
 
+  // 釋放元件使用的資源與監聽。
   @override
   void dispose() {
     if (_ownsWellnessController) _wellnessController.dispose();
     super.dispose();
   }
 
+  // 恢復登入狀態並同步帳號及座椅資料。
   Future<void> _refreshAuthState() async {
     final refreshVersion = ++_authRefreshVersion;
     final wasLoggedIn = _isLoggedIn;
@@ -86,6 +92,7 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  // 為選定的座椅建立或恢復入座流程。
   Future<void> _ensureChairSession(String chairId) async {
     if (_isCheckingIn) return;
     final needsCheckin =
@@ -112,10 +119,12 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  // 透過提示列顯示簡短的操作結果。
   void _showMsg(String msg) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
+  // 開啟帳號表單並在返回後更新首頁。
   Future<void> _openAuth(AuthMode mode) async {
     final String? email = await Navigator.of(context).push<String>(
       MaterialPageRoute(builder: (_) => AuthPage(initialMode: mode)),
@@ -130,6 +139,7 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  // 先嘗試離座，再清除登入狀態。
   Future<void> _logout() async {
     // 在登出前嘗試 checkout（代表使用者離開椅子）
     try {
@@ -148,6 +158,7 @@ class _HomePageState extends State<HomePage> {
     await _refreshAuthState();
   }
 
+  // 刪除帳號後清除首頁的使用者狀態。
   Future<void> _accountDeleted() async {
     _checkedInChairId = null;
     widget.chairSyncController.stopSession();
@@ -157,6 +168,7 @@ class _HomePageState extends State<HomePage> {
     if (mounted) Navigator.of(context).pop();
   }
 
+  // 開啟設定頁並接收設定更新。
   void _openSettings() {
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -178,6 +190,7 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  // 依目前狀態建立畫面。
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -337,6 +350,7 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
       ),
+      // 依可用寬度選擇底部導覽的呈現方式。
       bottomNavigationBar: isCompact
           ? SafeArea(
               top: false,
@@ -372,12 +386,14 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
+// 提供訪客登入與註冊入口。
 class _AuthLandingPage extends StatelessWidget {
   const _AuthLandingPage({required this.onLogin, required this.onRegister});
 
   final VoidCallback onLogin;
   final VoidCallback onRegister;
 
+  // 依目前狀態建立畫面。
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -465,12 +481,14 @@ class _AuthLandingPage extends StatelessWidget {
   }
 }
 
+// 顯示智慧座椅的品牌圖示。
 class _BrandBadge extends StatelessWidget {
   const _BrandBadge({required this.colorScheme, required this.compact});
 
   final ColorScheme colorScheme;
   final bool compact;
 
+  // 依目前狀態建立畫面。
   @override
   Widget build(BuildContext context) {
     return Row(
