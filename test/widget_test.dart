@@ -107,6 +107,11 @@ void main() {
     expect(postureOnly, {'posture': 'forward'});
   });
 
+  test('AI advice posture follows the displayed posture label', () {
+    expect(ApiService.toPostureCode('過度後仰', fallback: 'normal'), 'recline');
+    expect(ApiService.toPostureCode('', fallback: 'normal'), 'normal');
+  });
+
   test('header debug logging is off by default unless explicitly enabled', () {
     expect(ApiService.shouldLogHeadersDebug, isFalse);
   });

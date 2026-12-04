@@ -217,6 +217,7 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
         child: SafeArea(
+          bottom: !isCompact,
           child: Column(
             children: [
               Padding(
@@ -332,37 +333,41 @@ class _HomePageState extends State<HomePage> {
                 ),
               ),
               Expanded(child: pages[currentIndex]),
-              if (isCompact && defaultTargetPlatform == TargetPlatform.iOS)
-                CupertinoTabBar(
-                  currentIndex: currentIndex,
-                  onTap: (index) => setState(() => currentIndex = index),
-                  activeColor: colorScheme.primary,
-                  backgroundColor: Colors.white,
-                  items: [
-                    for (final item in navItems)
-                      BottomNavigationBarItem(
-                        icon: Icon(item['icon'] as IconData),
-                        label: item['label'] as String,
-                      ),
-                  ],
-                ),
-              if (isCompact && defaultTargetPlatform != TargetPlatform.iOS)
-                NavigationBar(
-                  selectedIndex: currentIndex,
-                  onDestinationSelected: (index) =>
-                      setState(() => currentIndex = index),
-                  destinations: [
-                    for (final item in navItems)
-                      NavigationDestination(
-                        icon: Icon(item['icon'] as IconData),
-                        label: item['label'] as String,
-                      ),
-                  ],
-                ),
             ],
           ),
         ),
       ),
+      bottomNavigationBar: isCompact
+          ? SafeArea(
+              top: false,
+              child: defaultTargetPlatform == TargetPlatform.iOS
+                  ? CupertinoTabBar(
+                      currentIndex: currentIndex,
+                      onTap: (index) => setState(() => currentIndex = index),
+                      activeColor: colorScheme.primary,
+                      backgroundColor: Colors.white,
+                      items: [
+                        for (final item in navItems)
+                          BottomNavigationBarItem(
+                            icon: Icon(item['icon'] as IconData),
+                            label: item['label'] as String,
+                          ),
+                      ],
+                    )
+                  : NavigationBar(
+                      selectedIndex: currentIndex,
+                      onDestinationSelected: (index) =>
+                          setState(() => currentIndex = index),
+                      destinations: [
+                        for (final item in navItems)
+                          NavigationDestination(
+                            icon: Icon(item['icon'] as IconData),
+                            label: item['label'] as String,
+                          ),
+                      ],
+                    ),
+            )
+          : null,
     );
   }
 }

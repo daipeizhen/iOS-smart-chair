@@ -29,6 +29,11 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
 
   late final VoidCallback _controllerListener;
 
+  String get _currentPostureCode => ApiService.toPostureCode(
+    widget.controller.postureLabel,
+    fallback: widget.controller.postureCode,
+  );
+
   @override
   void initState() {
     super.initState();
@@ -57,7 +62,7 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
   }
 
   void _syncFromController() {
-    final postureCode = widget.controller.postureCode;
+    final postureCode = _currentPostureCode;
     if (postureCode.isEmpty && !_adviceVisible) {
       _advice = '目前尚未取得姿勢資料，請先完成同步後再取得 AI 建議。';
     }
@@ -75,7 +80,7 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
 
     final messenger = ScaffoldMessenger.of(context);
     final safeMessage = _userMessageController.text.trim();
-    final postureCode = widget.controller.postureCode.trim();
+    final postureCode = _currentPostureCode;
 
     if (postureCode.isEmpty && safeMessage.isEmpty) {
       ScaffoldMessenger.of(
@@ -114,18 +119,19 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
       } else {
         messenger.showSnackBar(SnackBar(content: Text(result.message)));
         setState(() {
-          _adviceVisible = false;
-          _advice = '按下「取得 AI 建議」以查看 AI 建議。';
+          _adviceVisible = true;
+          _advice = result.message;
           _recommendedExercises = const [];
         });
         widget.wellnessController.setAiAdviceTasks(const []);
       }
-    } catch (_) {
+    } catch (error, stackTrace) {
+      debugPrint('AiAdvicePage._requestAgentAdvice error: $error\n$stackTrace');
       if (!mounted) return;
       messenger.showSnackBar(const SnackBar(content: Text('取得 AI 建議時發生錯誤。')));
       setState(() {
-        _adviceVisible = false;
-        _advice = '按下「取得 AI 建議」以查看 AI 建議。';
+        _adviceVisible = true;
+        _advice = '取得 AI 建議時發生錯誤。';
         _recommendedExercises = const [];
       });
       widget.wellnessController.setAiAdviceTasks(const []);
@@ -269,7 +275,7 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
 
   @override
   Widget build(BuildContext context) {
-    final postureCode = widget.controller.postureCode;
+    final postureCode = _currentPostureCode;
     final postureLabel = widget.controller.postureLabel.isNotEmpty
         ? widget.controller.postureLabel
         : '尚未同步';

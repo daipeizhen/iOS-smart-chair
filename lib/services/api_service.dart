@@ -65,6 +65,16 @@ class ApiService {
   };
 
   static String toDisplayName(String code) => _displayNames[code] ?? code;
+  static String toPostureCode(String? value, {String fallback = ''}) {
+    final normalized = value?.trim().toLowerCase() ?? '';
+    for (final entry in _displayNames.entries) {
+      if (entry.key == normalized || entry.value.toLowerCase() == normalized) {
+        return entry.key;
+      }
+    }
+    return fallback.trim();
+  }
+
   static int toScore(String code) => _scores[code] ?? 70;
   static String toRisk(String code) => _risks[code] ?? '未知';
 
@@ -134,7 +144,6 @@ class ApiService {
       debugPrint(
         'ApiService._headers -> tokenPresent=${token != null && token.isNotEmpty}, auth=$auth',
       );
-      debugPrint('ApiService._headers -> headers=$headers');
     }
     return headers;
   }
@@ -565,7 +574,7 @@ class ApiService {
         if (resultRes.statusCode == 200 && status == 'done') {
           return (
             success: true,
-            advice: (data?['advice'] as String?)?.trim() ?? '',
+            advice: data?['advice']?.toString().trim() ?? '',
             message: '取得 AI 建議成功',
             postureDisplay: data?['posture_display']?.toString(),
             posture: data?['posture']?.toString(),
@@ -617,7 +626,8 @@ class ApiService {
         posture: null,
         recommendedExercises: const <Map<String, dynamic>>[],
       );
-    } catch (_) {
+    } catch (error, stackTrace) {
+      debugPrint('ApiService.getAdvice error: $error\n$stackTrace');
       return (
         success: false,
         advice: '',

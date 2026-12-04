@@ -532,24 +532,29 @@ class _AuthPageState extends State<AuthPage> {
                             borderRadius: BorderRadius.circular(14),
                             border: Border.all(color: const Color(0xFFE2E8F0)),
                           ),
-                          child: Row(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
-                              const Icon(
-                                Icons.event_seat_rounded,
-                                color: Color(0xFF2563EB),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  _selectedChairId == null
-                                      ? '尚未選擇椅子'
-                                      : '目前椅子：$_selectedChairId',
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
+                              Row(
+                                children: [
+                                  const Icon(
+                                    Icons.event_seat_rounded,
+                                    color: Color(0xFF2563EB),
                                   ),
-                                ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      _selectedChairId == null
+                                          ? '尚未選擇椅子'
+                                          : '目前椅子：$_selectedChairId',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
+                              const SizedBox(height: 4),
                               OutlinedButton.icon(
                                 onPressed: _isSubmitting || _isLoadingChairs
                                     ? null
