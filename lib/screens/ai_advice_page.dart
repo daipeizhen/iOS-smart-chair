@@ -33,10 +33,13 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
   late final VoidCallback _controllerListener;
 
   // 將目前顯示的姿勢轉成後端代碼。
-  String get _currentPostureCode => ApiService.toPostureCode(
-    widget.controller.postureLabel,
-    fallback: widget.controller.postureCode,
-  );
+  String get _currentPostureCode {
+    final code = ApiService.toPostureCode(
+      widget.controller.postureLabel,
+      fallback: ApiService.toPostureCode(widget.controller.postureCode),
+    );
+    return code == 'empty' ? '' : code;
+  }
 
   // 初始化頁面資料與所需的監聽。
   @override

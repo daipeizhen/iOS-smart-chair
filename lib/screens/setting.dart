@@ -5,12 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/api_service.dart';
 import '../widgets/chair_picker.dart';
+import '../state/chair_sync_controller.dart';
 import '../state/wellness_controller.dart';
 
 /// 提供個人資料、座椅與帳號管理。
 class SettingPage extends StatefulWidget {
   const SettingPage({
     super.key,
+    required this.chairSyncController,
     this.isLoggedIn = false,
     this.userEmail,
     this.onLogout,
@@ -19,6 +21,7 @@ class SettingPage extends StatefulWidget {
     this.wellnessController,
   });
 
+  final ChairSyncController chairSyncController;
   final bool isLoggedIn;
   final String? userEmail;
   final Future<void> Function()? onLogout;
@@ -76,6 +79,7 @@ class _SettingPageState extends State<SettingPage> {
   Uint8List? _avatarBytes;
   String? _savedChairId;
   bool _isSelectingChair = false;
+  bool _isCalibrating = false;
   bool _isDeletingAccount = false;
   final TextEditingController _deletePasswordController =
       TextEditingController();
@@ -188,9 +192,62 @@ class _SettingPageState extends State<SettingPage> {
     }
   }
 
+  // 校準和換椅會改動目前連線的座椅，同一時間只允許一個操作。
+  bool get _canUseChairActions =>
+      widget.isLoggedIn && !_isSelectingChair && !_isCalibrating;
+
+  // 執行座椅自動校正並呈現結果。
+  Future<void> _calibrateAuto() async {
+    if (!_canUseChairActions) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _isCalibrating = true);
+
+    try {
+      final chairId = await ApiService.getSavedChairId();
+      if (!mounted) return;
+      if (chairId == null || chairId.isEmpty) {
+        throw StateError('請先選擇椅子。');
+      }
+      final checkin = await ApiService.chairCheckin(deviceId: chairId);
+      if (!mounted) return;
+      if (!checkin.success) throw StateError(checkin.message);
+      widget.chairSyncController.startSession();
+      final result = await ApiService.calibrateChairAuto();
+
+      if (!mounted) return;
+
+      if (result.success) {
+        await widget.chairSyncController.refreshFromServer();
+        if (!mounted) return;
+        final samplesText = result.samples != null
+            ? '，樣本數 ${result.samples}'
+            : '';
+        messenger.showSnackBar(SnackBar(content: Text('校準成功$samplesText')));
+      } else {
+        messenger.showSnackBar(SnackBar(content: Text(result.message)));
+      }
+    } catch (error) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            error is StateError
+                ? error.message.toString()
+                : '校準失敗，請檢查連線與感測器資料。',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isCalibrating = false);
+      }
+    }
+  }
+
   // 選擇線上座椅並通知首頁重新連線。
   Future<void> _changeChair() async {
-    if (_isSelectingChair) return;
+    if (!_canUseChairActions) return;
     setState(() => _isSelectingChair = true);
     try {
       final online = selectableChairs(await ApiService.getChairs());
@@ -905,9 +962,7 @@ class _SettingPageState extends State<SettingPage> {
                     ),
                   ),
                   OutlinedButton.icon(
-                    onPressed: widget.isLoggedIn && !_isSelectingChair
-                        ? _changeChair
-                        : null,
+                    onPressed: _canUseChairActions ? _changeChair : null,
                     icon: _isSelectingChair
                         ? const SizedBox(
                             width: 16,
@@ -923,6 +978,21 @@ class _SettingPageState extends State<SettingPage> {
               const Text(
                 '只列出目前線上的椅子；選擇後即用於監測、入座與狀態同步。',
                 style: TextStyle(color: Color(0xFF64748B)),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: _canUseChairActions ? _calibrateAuto : null,
+                  icon: _isCalibrating
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.tune_rounded),
+                  label: Text(_isCalibrating ? '校準中...' : '自動校準'),
+                ),
               ),
             ],
           ),

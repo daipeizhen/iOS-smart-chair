@@ -134,42 +134,29 @@ class _AuthPageState extends State<AuthPage> {
 
   // 驗證表單後送出登入或註冊請求。
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_isSubmitting || !_formKey.currentState!.validate()) return;
 
     final username = _usernameController.text.trim();
-
-    if (_mode == AuthMode.login) {
-      final usernameExists = await ApiService.usernameExists(username);
-      if (!usernameExists) {
-        if (!mounted) return;
-        setState(() {
-          _usernameServerError = '無此帳戶，請去註冊';
-          _passwordServerError = '';
-          _isSubmitting = false;
-        });
-        return;
-      }
-    } else {
-      final usernameExists = await ApiService.usernameExists(username);
-      if (usernameExists) {
-        if (!mounted) return;
-        setState(() {
-          _usernameServerError = AuthPage.usernameValidationMessage(
-            isRegisterMode: true,
-            usernameExists: true,
-          );
-          _passwordServerError = '';
-          _isSubmitting = false;
-        });
-        return;
-      }
-    }
-
     setState(() {
       _isSubmitting = true;
       _usernameServerError = '';
       _passwordServerError = '';
     });
+
+    if (_mode == AuthMode.register) {
+      final usernameExists = await ApiService.usernameExists(username);
+      if (!mounted) return;
+      if (usernameExists) {
+        setState(() {
+          _usernameServerError = AuthPage.usernameValidationMessage(
+            isRegisterMode: true,
+            usernameExists: true,
+          );
+          _isSubmitting = false;
+        });
+        return;
+      }
+    }
 
     final result = _mode == AuthMode.login
         ? await ApiService.login(username, _passwordController.text)
@@ -195,6 +182,11 @@ class _AuthPageState extends State<AuthPage> {
             : errorCode == 'INVALID_PASSWORD'
             ? _LoginErrorKind.password
             : _classifyLoginError(result.message);
+        if (authError == _LoginErrorKind.unknown) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(result.message)));
+          return;
+        }
         setState(() {
           _usernameServerError = authError == _LoginErrorKind.username
               ? '無此帳戶，請去註冊'
@@ -395,8 +387,10 @@ class _AuthPageState extends State<AuthPage> {
     final normalized = message.toLowerCase();
     if (normalized.contains('無此帳戶') ||
         normalized.contains('無此帳號') ||
-        normalized.contains('不存在') ||
-        normalized.contains('not found') ||
+        normalized.contains('帳戶不存在') ||
+        normalized.contains('帳號不存在') ||
+        normalized.contains('user not found') ||
+        normalized.contains('account not found') ||
         normalized.contains('no such user') ||
         normalized.contains('user does not exist') ||
         normalized.contains('unknown account')) {
@@ -405,11 +399,8 @@ class _AuthPageState extends State<AuthPage> {
 
     if (normalized.contains('密碼') ||
         normalized.contains('password') ||
-        normalized.contains('帳號或密碼錯誤') ||
         normalized.contains('invalid credentials') ||
         normalized.contains('authentication failed') ||
-        normalized.contains('wrong password') ||
-        normalized.contains('incorrect password') ||
         normalized.contains('帳號錯誤')) {
       return _LoginErrorKind.password;
     }

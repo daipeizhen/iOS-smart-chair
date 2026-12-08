@@ -57,7 +57,7 @@ class ChairSyncController extends ChangeNotifier {
   ChairBattery? chairBattery;
   bool chairOnline = false;
   DateTime? _lastAutoCheckoutPromptAt;
-  bool _isSyncing = false;
+  Future<void>? _activeSync;
   int _syncGeneration = 0;
   bool notificationHistoryLoaded = false;
 
@@ -184,7 +184,7 @@ class ChairSyncController extends ChangeNotifier {
   // 釋放元件使用的資源與監聽。
   @override
   void dispose() {
-    _syncTimer?.cancel();
+    stopAutoSync();
     super.dispose();
   }
 
@@ -210,40 +210,45 @@ class ChairSyncController extends ChangeNotifier {
     _syncGeneration++;
   }
 
-  // 明確區分目前與過期同步結果後更新本機資料。
-  Future<void> _pullFromServer() async {
-    if (_isSyncing) return;
-    _isSyncing = true;
+  // 手動同步與背景同步共用進行中的請求，等待同一批結果。
+  Future<void> _pullFromServer() {
+    return _activeSync ??= _loadFromServer().whenComplete(() {
+      _activeSync = null;
+    });
+  }
+
+  Future<void> _loadFromServer() async {
     final syncGeneration = _syncGeneration;
     try {
-      // 讀取最新姿勢、坐姿歷史與座椅狀態。
+      final chairId = await ApiService.getSavedChairId();
       final history = await ApiService.getPostureHistory(limit: 100);
       final notificationHistory = await ApiService.getNotificationHistory(
         limit: 50,
       );
-      final chairStatus = await ApiService.getChairStatus();
-      if (syncGeneration != _syncGeneration) return;
+      final chairStatus = await ApiService.getChairStatus(deviceId: chairId);
+      final currentChairId = await ApiService.getSavedChairId();
+      // 換椅或登出期間，舊請求的結果不能覆蓋目前狀態。
+      if (syncGeneration != _syncGeneration || chairId != currentChairId) return;
+      chairOnline = chairStatus?['online'] == true;
       if (chairStatus != null) {
-        chairOnline = chairStatus['online'] == true;
         chairBattery = ChairBattery.fromJson(chairStatus['battery']);
+      }
+
+      // 歷史坐姿只供紀錄頁使用，即時狀態只讀取座椅回報。
+      if (chairStatus != null && chairOnline) {
+        _applyPosturePayload(chairStatus);
+      } else {
+        postureCode = '';
+        postureLabel = '無人就坐';
+        postureScore = 0;
+        isGoodPosture = false;
+        latestAdvice = '等待後端資料同步';
+        sessionOpenedAt = null;
+        _lastPostureWasSedentary = false;
       }
 
       // 將後端坐姿歷史轉成畫面使用的格式。
       postureHistory.clear();
-      if (history.isNotEmpty) {
-        _applyPosturePayload(history.first);
-      } else {
-        if (chairStatus != null) {
-          _applyPosturePayload(chairStatus);
-        } else {
-          postureCode = '';
-          postureLabel = '無人就坐';
-          postureScore = 0;
-          isGoodPosture = false;
-          latestAdvice = '等待後端資料同步';
-          sessionOpenedAt = null;
-        }
-      }
       for (final item in history) {
         final label =
             item['posture'] as String? ?? item['label'] as String? ?? '未知';
@@ -298,8 +303,6 @@ class ChairSyncController extends ChangeNotifier {
       notifyListeners();
     } catch (_) {
       // 同步失敗時保留上次成功載入的資料。
-    } finally {
-      _isSyncing = false;
     }
   }
 
@@ -312,32 +315,39 @@ class ChairSyncController extends ChangeNotifier {
   // 套用後端回傳的即時姿勢與狀態。
   void _applyPosturePayload(Map<String, dynamic> payload) {
     final source = _postureSource(payload);
-    final code = _postureCodeFrom(source);
-    final displayName = code.isEmpty ? '等待同步' : ApiService.toDisplayName(code);
-    final score = _intValue(source['score']) ?? ApiService.toScore(code);
-    final isSedentary =
-        code == 'sedentary' ||
-        displayName.contains('久坐') ||
-        displayName.contains('sedentary');
+    final occupied = _occupiedFrom(payload) ?? _occupiedFrom(source);
+    final inUseBySomeoneElse =
+        occupied == true && (payload['mine'] ?? source['mine']) == false;
+    final code = inUseBySomeoneElse
+        ? ''
+        : _postureCodeFrom(source, occupied: occupied);
+    final displayName = inUseBySomeoneElse
+        ? '使用中'
+        : code.isEmpty
+        ? '等待坐姿資料'
+        : ApiService.toDisplayName(code);
+    final hasPosture = code.isNotEmpty && code != 'empty';
+    final score = !hasPosture
+        ? 0
+        : _intValue(source['score']) ?? ApiService.toScore(code);
+    final isSedentary = code == 'sedentary';
     final shouldResetTimer =
         _lastPostureWasSedentary && !isSedentary && code.isNotEmpty;
 
     postureCode = code;
     postureLabel = displayName;
     postureScore = score;
-    isGoodPosture = code == 'normal' || displayName == '姿勢正常';
-    latestAdvice =
-        source['physio_advice']?.toString() ??
-        source['advice']?.toString() ??
-        (isGoodPosture ? '目前姿勢良好，請繼續維持。' : '請依照後端建議調整姿勢。');
+    isGoodPosture = code == 'normal';
+    latestAdvice = !hasPosture
+        ? displayName
+        : source['physio_advice']?.toString() ??
+              source['advice']?.toString() ??
+              (isGoodPosture ? '目前姿勢良好，請繼續維持。' : '請依照後端建議調整姿勢。');
 
-    if (displayName == '無人就坐') {
+    if (code == 'empty' || inUseBySomeoneElse) {
       sessionOpenedAt = null;
-      _lastPostureWasSedentary = false;
-    } else if (code.isNotEmpty) {
-      if (sessionOpenedAt == null || shouldResetTimer) {
-        sessionOpenedAt = DateTime.now();
-      }
+    } else if (hasPosture && (sessionOpenedAt == null || shouldResetTimer)) {
+      sessionOpenedAt = DateTime.now();
     }
 
     _lastPostureWasSedentary = isSedentary;
@@ -354,13 +364,15 @@ class ChairSyncController extends ChangeNotifier {
     return payload;
   }
 
-  // 從可能的姿勢欄位取出代碼。
-  String _postureCodeFrom(Map<String, dynamic> payload) {
-    final occupied =
+  bool? _occupiedFrom(Map<String, dynamic> payload) {
+    final value =
         payload['occupied'] ?? payload['is_occupied'] ?? payload['active'];
-    if (occupied == false) {
-      return 'empty';
-    }
+    return value is bool ? value : null;
+  }
+
+  // 從即時回報中取出有效的坐姿代碼。
+  String _postureCodeFrom(Map<String, dynamic> payload, {bool? occupied}) {
+    if (occupied == false) return 'empty';
 
     for (final key in [
       'posture',
@@ -370,30 +382,15 @@ class ChairSyncController extends ChangeNotifier {
       'state',
       'label',
     ]) {
-      final value = payload[key]?.toString().trim();
-      if (value != null && value.isNotEmpty) {
-        return _normalizePostureCode(value);
+      final value = payload[key]?.toString().trim().toLowerCase();
+      if (value == 'unoccupied' || value == 'none' || value == 'no_data') {
+        return 'empty';
       }
+      final code = ApiService.toPostureCode(value);
+      if (code.isNotEmpty) return code;
     }
 
     return occupied == true ? '' : 'empty';
-  }
-
-  // 將不同格式的姿勢值轉成統一代碼。
-  String _normalizePostureCode(String value) {
-    switch (value.toLowerCase()) {
-      case 'occupied':
-      case 'seated':
-      case 'sitting':
-        return 'normal';
-      case 'unoccupied':
-      case 'empty':
-      case 'none':
-      case 'no_data':
-        return 'empty';
-      default:
-        return value;
-    }
   }
 
   // 讀取後端以數字或字串回傳的整數。

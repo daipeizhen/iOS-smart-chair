@@ -175,6 +175,7 @@ class _HomePageState extends State<HomePage> {
         builder: (_) => Scaffold(
           appBar: AppBar(title: const Text('設定')),
           body: SettingPage(
+            chairSyncController: widget.chairSyncController,
             isLoggedIn: _isLoggedIn,
             userEmail: _userEmail,
             wellnessController: _wellnessController,

@@ -1,6 +1,6 @@
 {
-  "name": "Smart Chair",
-  "short_name": "Smart Chair",
+  "name": "smart_chair",
+  "short_name": "smart_chair",
   "start_url": ".",
   "scope": ".",
   "display": "standalone",
