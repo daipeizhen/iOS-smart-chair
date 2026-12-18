@@ -17,8 +17,8 @@
 | 入座與離座 | `POST /api/chair/checkin`、`POST /api/chair/checkout` |
 | 校準 | `POST /api/chair/calibration` 啟動，需等待時用 `GET /api/chair/calibration` 查詢進度 |
 | 即時狀態 | `GET /api/chair/status`，有選定座椅時附上 `device_id` 查詢參數 |
-| 姿勢報表 | `GET /api/posture/history?limit=100`，分布依歷史筆數計算 |
-| 通知 | 優先讀取 `GET /api/notification/history`，清單為空時再查 `GET /api/notification/pending` |
+| 姿勢報表 | `GET /api/posture/today` 提供今日時間占比及評分，`GET /api/posture/history?limit=100` 僅供近期紀錄 |
+| 通知 | 使用 `GET /api/notification/history`，週報以 `kind=weekly` 篩選並去重。成功空清單會清除舊資料，失敗保留上次結果 |
 
 [座椅同步控制器](lib/state/chair_sync_controller.dart)預設每 5 秒同步。即時座椅狀態與歷史報表來自不同請求，排錯時請分別確認。
 

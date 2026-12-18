@@ -182,6 +182,7 @@ void main() {
       if (request.url.path.endsWith('/notification/history')) {
         return http.Response(jsonEncode([{'id': '1', 'posture': 'forward'}]), 200);
       }
+      if (request.url.path.endsWith('/posture/today')) return http.Response(jsonEncode({'sitting_minutes':10,'postures':[{'posture':'left','minutes':10}]}),200);
       expect(request.url.path, endsWith('/chair/status'));
       return http.Response(jsonEncode(chairStatus), 200);
     });

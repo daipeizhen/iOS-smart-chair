@@ -5,7 +5,7 @@ import 'screens/home_page.dart';
 import 'state/chair_sync_controller.dart';
 import 'state/wellness_controller.dart';
 
-/// 啟動 Flutter 並掛載智慧座椅應用程式。
+/// iOS 原生版與 PWA 共用入口，先初始化平台通道再還原登入狀態。
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const SmartChairApp());

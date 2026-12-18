@@ -29,13 +29,24 @@ class HomePage extends StatefulWidget {
 }
 
 // 保存登入狀態、分頁與座椅入座資訊。
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
+  // iPhone 與主畫面 PWA 恢復前景時，立即更新今日資料與座椅狀態。
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _isLoggedIn) {
+      if (widget.chairSyncController.isAutoSyncing) {
+        unawaited(widget.chairSyncController.refreshFromServer());
+      }
+      unawaited(_wellnessController.refreshForToday());
+    }
+  }
+
   int currentIndex = 0;
   int _authRefreshVersion = 0;
   bool _isLoggedIn = false;
   String? _userEmail;
   String? _checkedInChairId;
-  bool _isCheckingIn = false;
+  String? _checkingIn;
   late final WellnessController _wellnessController =
       widget.wellnessController ?? WellnessController();
   late final bool _ownsWellnessController = widget.wellnessController == null;
@@ -51,11 +62,13 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _refreshAuthState();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     if (_ownsWellnessController) _wellnessController.dispose();
     super.dispose();
   }
@@ -92,17 +105,22 @@ class _HomePageState extends State<HomePage> {
 
   // 為選定的座椅建立或恢復入座流程。
   Future<void> _ensureChairSession(String chairId) async {
-    if (_isCheckingIn) return;
+    if (_checkingIn == chairId) return;
+    final identity = widget.chairSyncController.identity;
     final needsCheckin =
         _checkedInChairId != chairId ||
         widget.chairSyncController.sessionOpenedAt == null;
     if (!needsCheckin && widget.chairSyncController.isAutoSyncing) return;
 
-    _isCheckingIn = true;
+    _checkingIn = chairId;
     try {
       if (needsCheckin) {
         final checkin = await ApiService.chairCheckin(deviceId: chairId);
-        if (!mounted || !checkin.success) {
+        if (!mounted || identity != widget.chairSyncController.identity) return;
+        if (!checkin.success) {
+          if (!widget.chairSyncController.isAutoSyncing) {
+            widget.chairSyncController.startAutoSync();
+          }
           if (mounted) _showMsg(checkin.message);
           return;
         }
@@ -113,7 +131,7 @@ class _HomePageState extends State<HomePage> {
         widget.chairSyncController.startAutoSync();
       }
     } finally {
-      _isCheckingIn = false;
+      if (_checkingIn == chairId) _checkingIn = null;
     }
   }
 

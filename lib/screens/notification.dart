@@ -19,34 +19,22 @@ class NotificationPage extends StatefulWidget {
 
 // 保存通知分類篩選。
 class _NotificationPageState extends State<NotificationPage> {
+  Future<void> _refresh() async {
+    final c = widget.controller;
+    await Future.wait([
+      c.refreshFromServer(),
+      if (_selectedFilter == '周報') c.getRecentWeeklyReports(),
+    ]);
+    if (mounted) setState(() {});
+  }
+
   String _selectedFilter = '提醒';
 
   // 判斷通知是否符合目前所選分類。
   bool _matchesFilter(Map<String, dynamic> item) {
     final kind = item['kind']?.toString();
     if (_selectedFilter == '周報') return kind == 'weekly';
-    if (kind == 'weekly') return false;
-    if (kind == 'posture' || kind == 'auto_checkout') return true;
-    final color = item['color'] as Color;
-    final category = _categoryFromColor(color);
-    return category == '警示' || category == '提醒';
-  }
-
-  // 以既有的通知顏色判斷分類。
-  String _categoryFromColor(Color color) {
-    // 大致根據顏色判定警示、提醒或週報：
-    // 紅/橘 -> 警示，紫/藍 -> 提醒，青色 -> 週報，其他 -> 其它
-    final value = color.toARGB32();
-    if (value == 0xFFDC2626 || value == 0xFFEA580C || value == 0xFFC2410C) {
-      return '警示';
-    }
-    if (value == 0xFF7C3AED || value == 0xFF2563EB || value == 0xFF0EA5E9) {
-      return '提醒';
-    }
-    if (value == 0xFF0891B2) {
-      return '週報';
-    }
-    return '其它';
+    return kind != 'weekly';
   }
 
   // 依通知標題選擇對應的姿勢圖示。
@@ -81,13 +69,16 @@ class _NotificationPageState extends State<NotificationPage> {
           ? widget.controller
           : Listenable.merge([widget.controller, widget.wellnessController!]),
       builder: (context, _) {
-        final notifications = widget.controller.notifications
-            .where(_matchesFilter)
-            .toList();
+        final notifications =
+            (_selectedFilter == '周報'
+                    ? widget.controller.weeklyReports
+                    : widget.controller.notifications)
+                .where(_matchesFilter)
+                .toList();
 
         // 下拉時透過座椅同步控制器重新取得通知。
         return RefreshIndicator(
-          onRefresh: widget.controller.refreshFromServer,
+          onRefresh: _refresh,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
@@ -126,10 +117,18 @@ class _NotificationPageState extends State<NotificationPage> {
                       alignment: Alignment.centerRight,
                       child: OutlinedButton.icon(
                         onPressed: () async {
-                          await widget.controller.refreshFromServer();
+                          await _refresh();
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text("已從後端重新同步通知")),
+                              SnackBar(
+                                content: Text(
+                                  widget.controller.notificationError ||
+                                          (_selectedFilter == '周報' &&
+                                              widget.controller.weeklyError)
+                                      ? '通知同步失敗，請稍後再試'
+                                      : '已從後端重新同步通知',
+                                ),
+                              ),
                             );
                           }
                         },
@@ -153,8 +152,13 @@ class _NotificationPageState extends State<NotificationPage> {
                       (filter) => ChoiceChip(
                         label: Text(filter),
                         selected: _selectedFilter == filter,
-                        onSelected: (_) =>
-                            setState(() => _selectedFilter = filter),
+                        onSelected: (_) async {
+                          setState(() => _selectedFilter = filter);
+                          if (filter == '周報') {
+                            await widget.controller.getRecentWeeklyReports();
+                            if (mounted) setState(() {});
+                          }
+                        },
                         avatar: Icon(
                           filter == '提醒'
                               ? Icons.notifications_active_rounded

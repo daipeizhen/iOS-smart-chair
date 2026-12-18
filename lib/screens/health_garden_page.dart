@@ -255,12 +255,12 @@ class _HealthGardenPageState extends State<HealthGardenPage>
   /// 顯示花園等級、點數、連續天數與目前成長動畫。
   Widget _gardenHeader(WellnessController controller) {
     final progress = controller.growthProgress;
-    final gardenLevel = controller.level.clamp(1, 4);
-    final stage = controller.level >= 4
+    final gardenLevel = (controller.level ?? 1).clamp(1, 4);
+    final stage = (controller.level ?? 1) >= 4
         ? '療癒森林'
-        : controller.level >= 3
+        : (controller.level ?? 1) >= 3
         ? '茂盛花園'
-        : controller.level >= 2
+        : (controller.level ?? 1) >= 2
         ? '成長花圃'
         : '初生種子';
     return Container(
@@ -292,7 +292,7 @@ class _HealthGardenPageState extends State<HealthGardenPage>
                     ),
                   ),
                   Text(
-                    'Lv.${controller.level}',
+                    'Lv.${controller.level ?? '—'}',
                     style: const TextStyle(
                       color: Color(0xFFD9F99D),
                       fontSize: 18,
@@ -344,7 +344,7 @@ class _HealthGardenPageState extends State<HealthGardenPage>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '${controller.pointsInLevel}/100 成長能量',
+                          '${controller.pointsInLevel ?? '—'}/${controller.levelSize ?? '—'} 成長能量',
                           style: const TextStyle(
                             color: Colors.white,
                             fontWeight: FontWeight.w800,

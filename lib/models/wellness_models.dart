@@ -9,6 +9,7 @@ class WellnessTask {
     required this.points,
     this.exerciseId,
     this.videoUri,
+    this.group,
   });
 
   final String id;
@@ -19,14 +20,18 @@ class WellnessTask {
   final int points;
   final int? exerciseId;
   final Uri? videoUri;
+  final String? group;
 
-  /// 優先使用影片網址，無效時再嘗試 YouTube 欄位，只接受完整的 HTTP(S) 網址。
+  /// 優先使用影片網址，無效時再嘗試 YouTube 欄位，只接受 YouTube 官方 HTTP(S) 網址。
   static Uri? parseVideoUri(Map<String, dynamic> exercise) {
     for (final key in ['video_url', 'youtube_url']) {
       final uri = Uri.tryParse(exercise[key]?.toString().trim() ?? '');
       if (uri != null &&
           (uri.scheme == 'https' || uri.scheme == 'http') &&
-          uri.host.isNotEmpty) {
+          uri.userInfo.isEmpty &&
+          (uri.host == 'youtu.be' ||
+              uri.host == 'youtube.com' ||
+              uri.host.endsWith('.youtube.com'))) {
         return uri;
       }
     }

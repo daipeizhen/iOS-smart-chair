@@ -25,6 +25,7 @@ class AiAdvicePage extends StatefulWidget {
 // 保存建議文字、症狀輸入與推薦伸展。
 class _AiAdvicePageState extends State<AiAdvicePage> {
   final TextEditingController _userMessageController = TextEditingController();
+  int? _identity;
   bool _adviceVisible = false;
   bool _isFetchingAdvice = false;
   String _advice = '請先取得 AI 建議，系統將根據你的姿勢與症狀提供治療建議。';
@@ -46,7 +47,7 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
   void initState() {
     super.initState();
     _controllerListener = () {
-      if (mounted) setState(() {});
+      if (mounted) setState(_syncFromController);
     };
     widget.controller.addListener(_controllerListener);
     _syncFromController();
@@ -57,6 +58,7 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
   void didUpdateWidget(covariant AiAdvicePage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
+      _identity = null;
       oldWidget.controller.removeListener(_controllerListener);
       widget.controller.addListener(_controllerListener);
       _syncFromController();
@@ -72,6 +74,12 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
 
   // 接收座椅控制器更新的姿勢。
   void _syncFromController() {
+    if (_identity != widget.controller.identity) {
+      _identity = widget.controller.identity;
+      _adviceVisible = _isFetchingAdvice = false;
+      _recommendedExercises = const [];
+      _userMessageController.clear();
+    }
     final postureCode = _currentPostureCode;
     if (postureCode.isEmpty && !_adviceVisible) {
       _advice = '目前尚未取得姿勢資料，請先完成同步後再取得 AI 建議。';
@@ -89,6 +97,19 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
       return;
     }
 
+    // 保留送出前的成功結果，只有同一座椅、同一帳號可以還原。
+    final controller = widget.controller;
+    final identity = controller.identity;
+    bool current() =>
+        mounted &&
+        controller == widget.controller &&
+        controller.identity == identity;
+    final previous = (_adviceVisible, _advice, _recommendedExercises);
+    void restore() => setState(() {
+      _adviceVisible = previous.$1;
+      _advice = previous.$2;
+      _recommendedExercises = previous.$3;
+    });
     final messenger = ScaffoldMessenger.of(context);
     final safeMessage = _userMessageController.text.trim();
     final postureCode = _currentPostureCode;
@@ -111,41 +132,28 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
       final result = await ApiService.getAdvice(
         postureCode.isEmpty ? null : postureCode,
         userMessage: safeMessage,
+        pending: controller.adviceJob,
+        isCurrent: current,
       );
 
-      if (!mounted) return;
-
-      if (result.success) {
-        setState(() {
-          _advice = result.advice.isNotEmpty ? result.advice : '目前沒有可用建議。';
-          _adviceVisible = true;
-          _recommendedExercises = result.recommendedExercises;
-        });
-        widget.wellnessController.setAiAdviceTasks(result.recommendedExercises);
-        await widget.wellnessController.refreshDailyTasks();
-      } else {
+      if (!current()) return;
+      if (!result.success) {
+        restore();
         messenger.showSnackBar(SnackBar(content: Text(result.message)));
-        setState(() {
-          _adviceVisible = true;
-          _advice = result.message;
-          _recommendedExercises = const [];
-        });
-        widget.wellnessController.setAiAdviceTasks(const []);
+        return;
       }
-    } catch (error, stackTrace) {
-      debugPrint('AiAdvicePage._requestAgentAdvice error: $error\n$stackTrace');
-      if (!mounted) return;
-      messenger.showSnackBar(const SnackBar(content: Text('取得 AI 建議時發生錯誤。')));
       setState(() {
-        _adviceVisible = true;
-        _advice = '取得 AI 建議時發生錯誤。';
-        _recommendedExercises = const [];
+        _advice = result.advice.isEmpty ? '目前沒有可用建議。' : result.advice;
+        _recommendedExercises = result.recommendedExercises;
       });
-      widget.wellnessController.setAiAdviceTasks(const []);
+      widget.wellnessController.setAiAdviceTasks(result.recommendedExercises);
+      await widget.wellnessController.refreshDailyTasks();
+    } catch (_) {
+      if (!current()) return;
+      restore();
+      messenger.showSnackBar(const SnackBar(content: Text('取得 AI 建議時發生錯誤。')));
     } finally {
-      if (mounted) {
-        setState(() => _isFetchingAdvice = false);
-      }
+      if (current()) setState(() => _isFetchingAdvice = false);
     }
   }
 
@@ -261,12 +269,14 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
   @override
   Widget build(BuildContext context) {
     final postureCode = _currentPostureCode;
-    final postureLabel = widget.controller.postureLabel.isNotEmpty
+    final postureLabel = widget.controller.offline
+        ? '座椅離線'
+        : widget.controller.syncFailed
+        ? '同步失敗'
+        : widget.controller.postureLabel.isNotEmpty
         ? widget.controller.postureLabel
         : '尚未同步';
-    final risk = postureCode.isNotEmpty
-        ? ApiService.toRisk(postureCode)
-        : '尚無資料';
+    final risk = widget.controller.dailyRisk;
     final color = postureCode.isNotEmpty
         ? ApiService.postureColor(postureCode)
         : const Color(0xFF64748B);

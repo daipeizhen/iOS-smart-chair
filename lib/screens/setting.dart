@@ -262,6 +262,9 @@ class _SettingPageState extends State<SettingPage> {
       if (deviceId == null || !mounted) return;
       await ApiService.saveChairId(deviceId);
       if (!mounted) return;
+      if (_savedChairId != deviceId) {
+        widget.chairSyncController.resetChairStatus();
+      }
       setState(() => _savedChairId = deviceId);
       ScaffoldMessenger.of(
         context,
@@ -918,7 +921,7 @@ class _SettingPageState extends State<SettingPage> {
                 accent: const Color(0xFF16A34A),
                 children: [
                   Text(
-                    'Lv.${widget.wellnessController!.level} · ${widget.wellnessController!.points} 點 · 連續 ${widget.wellnessController!.streak} 天',
+                    'Lv.${widget.wellnessController!.level ?? '—'} · ${widget.wellnessController!.points} 點 · 連續 ${widget.wellnessController!.streak} 天',
                     style: const TextStyle(
                       color: Color(0xFF166534),
                       fontWeight: FontWeight.w800,

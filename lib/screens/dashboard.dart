@@ -24,22 +24,8 @@ class _DashboardPageState extends State<DashboardPage> {
 
   String _postureDisplay = '無人就坐';
   String _postureCode = '';
-  int _score = 0;
-  String _risk = '尚無資料';
-  Color _color = const Color(0xFF64748B);
 
-  // 統計本機日期內的姿勢提醒。
-  int get _todayReminderCount {
-    final now = DateTime.now();
-    return widget.controller.notifications.where((item) {
-      if (item['kind']?.toString() == 'weekly') return false;
-      final occurredAt = item['occurredAt'];
-      return occurredAt is DateTime &&
-          occurredAt.year == now.year &&
-          occurredAt.month == now.month &&
-          occurredAt.day == now.day;
-    }).length;
-  }
+  Color _color = const Color(0xFF64748B);
 
   // 將目前使用時間格式化供畫面顯示。
   String get _pageElapsedText {
@@ -95,21 +81,22 @@ class _DashboardPageState extends State<DashboardPage> {
   // 讀取最新座椅狀態並更新儀表板。
   void _syncFromController() {
     setState(() {
-      _postureDisplay = widget.controller.postureLabel.isNotEmpty
+      _postureDisplay = widget.controller.offline
+          ? '座椅離線'
+          : widget.controller.syncFailed
+          ? '同步失敗'
+          : widget.controller.postureLabel.isNotEmpty
           ? widget.controller.postureLabel
           : '無人就坐';
       _postureCode = widget.controller.postureCode;
-      _score = widget.controller.postureScore;
-      _risk = widget.controller.postureCode.isNotEmpty
-          ? ApiService.toRisk(widget.controller.postureCode)
-          : '尚無資料';
+
       _color = widget.controller.postureCode.isNotEmpty
           ? ApiService.postureColor(widget.controller.postureCode)
           : const Color(0xFF64748B);
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (!widget.controller.notificationHistoryLoaded) return;
+      if (!widget.controller.notificationsLoaded) return;
       if (!_hasSeededNotifications) {
         for (final item in widget.controller.notifications) {
           if (item['kind']?.toString() != 'auto_checkout') continue;
@@ -316,19 +303,19 @@ class _DashboardPageState extends State<DashboardPage> {
               final cards = [
                 _InfoCard(
                   title: '姿勢評分',
-                  value: hasData ? '$_score 分' : '尚無資料',
+                  value: widget.controller.postureScoreText,
                   icon: Icons.speed_rounded,
                   accent: _color,
                 ),
                 _InfoCard(
                   title: '風險等級',
-                  value: _risk,
+                  value: widget.controller.dailyRisk,
                   icon: Icons.warning_amber_rounded,
                   accent: _color,
                 ),
                 _InfoCard(
                   title: '今日提醒',
-                  value: '$_todayReminderCount 次',
+                  value: widget.controller.todayReminderText,
                   icon: Icons.notifications_active_rounded,
                   accent: const Color(0xFF7C3AED),
                 ),
@@ -367,29 +354,21 @@ class _DashboardPageState extends State<DashboardPage> {
 
   // 彙整目前的坐姿報告摘要。
   Widget _buildReportSnapshot() {
-    final counts = <String, int>{};
-    final labels = <String, String>{};
-    for (final item in widget.controller.postureHistory) {
-      final code = item['code']?.toString() ?? item['label']?.toString() ?? '';
-      final label = item['label']?.toString() ?? ApiService.toDisplayName(code);
-      counts[code] = (counts[code] ?? 0) + 1;
-      labels[code] = label;
+    final c = widget.controller;
+    final entries = c.todayPostures
+        .map((row) => MapEntry(row['posture'] as String, row))
+        .toList();
+    String count(String field) {
+      if (entries.isEmpty) return '尚無資料';
+      var sum = 0;
+      for (final entry in entries) {
+        final n = entry.value[field];
+        if (n is! int || n < 0) return '尚無資料';
+        sum += n;
+      }
+      return '$sum';
     }
-    final entries = counts.entries.where((entry) => entry.value > 0).toList();
-    final total = entries.fold<int>(0, (sum, entry) => sum + entry.value);
-    final goodCount = widget.controller.postureHistory
-        .where((item) => item['isGood'] == true)
-        .length;
-    final averageScore = total == 0
-        ? 0
-        : (widget.controller.postureHistory.fold<int>(
-                    0,
-                    (sum, item) =>
-                        sum + ((item['score'] as num?)?.toInt() ?? 0),
-                  ) /
-                  total)
-              .round();
-    final goodPercent = total == 0 ? 0 : (goodCount * 100 / total).round();
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -408,14 +387,14 @@ class _DashboardPageState extends State<DashboardPage> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              _ReportMetric(label: '紀錄筆數', value: '$total 筆'),
-              _ReportMetric(label: '平均分數', value: '$averageScore 分'),
-              _ReportMetric(label: '姿勢穩定度', value: '$goodPercent%'),
+              _ReportMetric(label: '紀錄筆數', value: count('records')),
+              _ReportMetric(label: '今日評分', value: c.postureScoreText),
+              _ReportMetric(label: '就坐段數', value: count('episodes')),
             ],
           ),
           const SizedBox(height: 12),
           const Text(
-            '最近坐姿分布',
+            '今日坐姿時間占比',
             style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 8),
@@ -431,10 +410,6 @@ class _DashboardPageState extends State<DashboardPage> {
           else
             LayoutBuilder(
               builder: (context, constraints) {
-                final total = entries.fold<int>(
-                  0,
-                  (sum, entry) => sum + entry.value,
-                );
                 final chart = PieChart(
                   PieChartData(
                     centerSpaceRadius: 38,
@@ -442,9 +417,9 @@ class _DashboardPageState extends State<DashboardPage> {
                     sections: entries
                         .map(
                           (entry) => PieChartSectionData(
-                            value: entry.value.toDouble(),
-                            title: entry.value / total >= .08
-                                ? '${(entry.value * 100 / total).round()}%'
+                            value: entry.value['ratio'],
+                            title: entry.value['ratio'] >= .08
+                                ? '${(entry.value['ratio'] * 100).round()}%'
                                 : '',
                             color: ApiService.postureColor(entry.key),
                             radius: 54,
@@ -472,12 +447,15 @@ class _DashboardPageState extends State<DashboardPage> {
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                labels[entry.key] ?? entry.key,
+                                ApiService.toDisplayName(entry.key),
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
                             Text(
-                              '${entry.value} 次',
+                              ChairSyncController.durationText(
+                                entry.value,
+                                c.sittingMinutes,
+                              ),
                               style: const TextStyle(
                                 fontWeight: FontWeight.w800,
                               ),
