@@ -24,7 +24,6 @@ class HomePage extends StatefulWidget {
   final ChairSyncController chairSyncController;
   final WellnessController? wellnessController;
 
-  // 建立此頁面的狀態物件。
   @override
   State<HomePage> createState() => _HomePageState();
 }
@@ -48,14 +47,13 @@ class _HomePageState extends State<HomePage> {
     {'icon': Icons.notifications_active_rounded, 'label': '通知', 'hint': '提醒中心'},
   ];
 
-  // 初始化頁面資料與所需的監聽。
+  // 先還原登入狀態，再決定顯示登入入口或主畫面。
   @override
   void initState() {
     super.initState();
     _refreshAuthState();
   }
 
-  // 釋放元件使用的資源與監聽。
   @override
   void dispose() {
     if (_ownsWellnessController) _wellnessController.dispose();
@@ -191,7 +189,6 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  // 依目前狀態建立畫面。
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -394,7 +391,6 @@ class _AuthLandingPage extends StatelessWidget {
   final VoidCallback onLogin;
   final VoidCallback onRegister;
 
-  // 依目前狀態建立畫面。
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -489,7 +485,6 @@ class _BrandBadge extends StatelessWidget {
   final ColorScheme colorScheme;
   final bool compact;
 
-  // 依目前狀態建立畫面。
   @override
   Widget build(BuildContext context) {
     return Row(

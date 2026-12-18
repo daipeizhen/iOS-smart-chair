@@ -13,7 +13,6 @@ class NotificationPage extends StatefulWidget {
   final ChairSyncController controller;
   final WellnessController? wellnessController;
 
-  // 建立此頁面的狀態物件。
   @override
   State<NotificationPage> createState() => _NotificationPageState();
 }
@@ -75,7 +74,6 @@ class _NotificationPageState extends State<NotificationPage> {
     }
   }
 
-  // 依目前狀態建立畫面。
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(

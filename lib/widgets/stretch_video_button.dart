@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+/// 使用外部應用程式播放伸展影片，開啟失敗時顯示提示。
 class StretchVideoButton extends StatelessWidget {
   const StretchVideoButton({
     super.key,

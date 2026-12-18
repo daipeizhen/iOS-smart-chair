@@ -25,7 +25,6 @@ class AuthPage extends StatefulWidget {
     return '';
   }
 
-  // 建立此頁面的狀態物件。
   @override
   State<AuthPage> createState() => _AuthPageState();
 }
@@ -52,7 +51,7 @@ class _AuthPageState extends State<AuthPage> {
   String? _selectedChairId;
   bool _isLoadingChairs = false;
 
-  // 初始化頁面資料與所需的監聽。
+  // 依入口決定登入或註冊模式，並還原上次選擇的座椅。
   @override
   void initState() {
     super.initState();
@@ -60,7 +59,6 @@ class _AuthPageState extends State<AuthPage> {
     _loadSavedChair();
   }
 
-  // 釋放元件使用的資源與監聽。
   @override
   void dispose() {
     _usernameController.dispose();
@@ -408,7 +406,6 @@ class _AuthPageState extends State<AuthPage> {
     return _LoginErrorKind.unknown;
   }
 
-  // 依目前狀態建立畫面。
   @override
   Widget build(BuildContext context) {
     return Scaffold(

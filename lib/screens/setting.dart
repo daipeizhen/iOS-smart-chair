@@ -29,7 +29,6 @@ class SettingPage extends StatefulWidget {
   final Future<void> Function()? onProfileChanged;
   final WellnessController? wellnessController;
 
-  // 建立此頁面的狀態物件。
   @override
   State<SettingPage> createState() => _SettingPageState();
 }
@@ -85,9 +84,11 @@ class _SettingPageState extends State<SettingPage> {
       TextEditingController();
 
   // 取得目前帳號的本機設定範圍。
-  String get _userScope {
-    final email = widget.userEmail?.trim().toLowerCase();
-    if (widget.isLoggedIn && email != null && email.isNotEmpty) {
+  String get _userScope => _scopeFor(widget);
+
+  static String _scopeFor(SettingPage page) {
+    final email = page.userEmail?.trim().toLowerCase();
+    if (page.isLoggedIn && email != null && email.isNotEmpty) {
       return email;
     }
     return 'guest';
@@ -105,23 +106,17 @@ class _SettingPageState extends State<SettingPage> {
 
   String get _avatarLabel => _avatarLabels[_avatarIndex % _avatarLabels.length];
 
-  // 初始化頁面資料與所需的監聽。
   @override
   void initState() {
     super.initState();
     _loadSettings();
   }
 
-  // 頁面參數改變時同步相關狀態。
+  // 切換帳號或登出時重新載入對應的設定。
   @override
   void didUpdateWidget(covariant SettingPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final oldScope =
-        (oldWidget.isLoggedIn &&
-            (oldWidget.userEmail?.trim().isNotEmpty ?? false))
-        ? oldWidget.userEmail!.trim().toLowerCase()
-        : 'guest';
-    if (oldScope != _userScope) {
+    if (_scopeFor(oldWidget) != _userScope) {
       _loadSettings();
     }
   }
@@ -610,7 +605,6 @@ class _SettingPageState extends State<SettingPage> {
     );
   }
 
-  // 釋放元件使用的資源與監聽。
   @override
   void dispose() {
     heightController.dispose();
@@ -734,7 +728,6 @@ class _SettingPageState extends State<SettingPage> {
     );
   }
 
-  // 依目前狀態建立畫面。
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(

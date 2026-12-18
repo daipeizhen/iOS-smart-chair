@@ -20,6 +20,7 @@ class WellnessTask {
   final int? exerciseId;
   final Uri? videoUri;
 
+  /// 優先使用影片網址，無效時再嘗試 YouTube 欄位，只接受完整的 HTTP(S) 網址。
   static Uri? parseVideoUri(Map<String, dynamic> exercise) {
     for (final key in ['video_url', 'youtube_url']) {
       final uri = Uri.tryParse(exercise[key]?.toString().trim() ?? '');

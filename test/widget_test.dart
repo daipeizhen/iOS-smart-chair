@@ -20,6 +20,39 @@ void main() {
     expect(find.text('智慧座椅'), findsOneWidget);
   });
 
+  test('同一座椅只保留第一筆在線資料並去除編號空白', () {
+    final chairs = selectableChairs([
+      {'device_id': 'A', 'online': false},
+      {'device_id': ' A ', 'online': true, 'name': 'first'},
+      {'device_id': 'A', 'online': true, 'name': 'second'},
+    ]);
+    expect(chairs.single['device_id'], 'A');
+    expect(chairs.single['name'], 'first');
+  });
+
+  test('認證只儲存有效權杖，登入與註冊各自選用正確信箱', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    var body = '{"token":123}';
+    await http.runWithClient(() async {
+      final invalid = await ApiService.login('alice', 'password');
+      expect(invalid.success, isFalse);
+      expect(prefs.getString('auth_token'), isNull);
+
+      body = '{"token":" abc ","user":{"email":"server@example.com"}}';
+      final login = await ApiService.login('alice', 'password');
+      expect(login.email, 'server@example.com');
+      expect(prefs.getString('auth_token'), 'abc');
+      final signup = await ApiService.register(
+        'alice',
+        'form@example.com',
+        'password',
+      );
+      expect(signup.success, isTrue);
+      expect(prefs.getString('user_email'), 'form@example.com');
+    }, () => MockClient((_) async => http.Response(body, 200)));
+  });
+
   // 驗證登入與設定共用的清單會過濾座椅並保留上次選擇。
   testWidgets('Chair picker confirms the saved online chair', (tester) async {
     final chairs = selectableChairs([

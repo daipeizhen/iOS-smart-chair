@@ -13,6 +13,7 @@ void main() {
     () => SharedPreferences.setMockInitialValues({'auth_token': 'test-token'}),
   );
 
+  // 分別驗證有無 AI 建議時的每日伸展計畫。
   for (final hasAdvice in [false, true]) {
     test('優先使用三個每日任務並在重新載入後保留點數，近期有推薦 $hasAdvice', () async {
       var points = 0;

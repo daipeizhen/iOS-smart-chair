@@ -6,7 +6,10 @@ import 'package:smart_chair_app/screens/health_garden_page.dart';
 import 'package:smart_chair_app/state/wellness_controller.dart';
 import 'package:smart_chair_app/widgets/stretch_video_button.dart';
 
+// 固定測試資料，避免畫面測試依賴後端每日計畫。
 class _Garden extends WellnessController {
+  bool get listening => hasListeners;
+
   @override
   List<WellnessTask> get tasks => [
     for (var i = 1; i <= 3; i++)
@@ -27,6 +30,23 @@ class _Garden extends WellnessController {
 }
 
 void main() {
+  testWidgets('花園切換控制器及離開頁面時解除舊監聽', (tester) async {
+    final first = _Garden();
+    final second = _Garden();
+    Widget garden(_Garden controller) => MaterialApp(
+      home: HealthGardenPage(controller: controller, postureCode: 'normal'),
+    );
+    await tester.pumpWidget(garden(first));
+    expect(first.listening, isTrue);
+    await tester.pumpWidget(garden(second));
+    expect(first.listening, isFalse);
+    expect(second.listening, isTrue);
+    await tester.pumpWidget(const SizedBox());
+    expect(second.listening, isFalse);
+    first.dispose();
+    second.dispose();
+  });
+
   test('優先讀取 video_url，無效時改讀 youtube_url', () {
     const fallback = 'https://youtu.be/second';
     for (final value in [null, ' ', 'invalid', 'file:///tmp/video']) {

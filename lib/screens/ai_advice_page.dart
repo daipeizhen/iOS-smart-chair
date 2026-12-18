@@ -18,7 +18,6 @@ class AiAdvicePage extends StatefulWidget {
   final bool isLoggedIn;
   final WellnessController wellnessController;
 
-  // 建立此頁面的狀態物件。
   @override
   State<AiAdvicePage> createState() => _AiAdvicePageState();
 }
@@ -42,7 +41,7 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
     return code == 'empty' ? '' : code;
   }
 
-  // 初始化頁面資料與所需的監聽。
+  // 先訂閱後續更新，再讀取目前的座椅資料。
   @override
   void initState() {
     super.initState();
@@ -53,7 +52,7 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
     _syncFromController();
   }
 
-  // 頁面參數改變時同步相關狀態。
+  // 更換控制器時先解除舊監聽，避免收到過期資料。
   @override
   void didUpdateWidget(covariant AiAdvicePage oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -64,7 +63,6 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
     }
   }
 
-  // 釋放元件使用的資源與監聽。
   @override
   void dispose() {
     _userMessageController.dispose();
@@ -260,7 +258,6 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
     return Text.rich(TextSpan(style: baseStyle, children: spans));
   }
 
-  // 依目前狀態建立畫面。
   @override
   Widget build(BuildContext context) {
     final postureCode = _currentPostureCode;
@@ -489,7 +486,6 @@ class _CoachChip extends StatelessWidget {
   final String label;
   final IconData icon;
 
-  // 依目前狀態建立畫面。
   @override
   Widget build(BuildContext context) {
     return Container(

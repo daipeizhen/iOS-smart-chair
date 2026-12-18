@@ -2,10 +2,16 @@ import 'package:flutter/material.dart';
 
 /// 只保留在線且具有座椅編號的裝置。
 List<Map<String, dynamic>> selectableChairs(List<Map<String, dynamic>> chairs) {
-  return chairs.where((chair) {
-    return chair['online'] == true &&
-        (chair['device_id']?.toString().trim().isNotEmpty ?? false);
-  }).toList();
+  // 同一編號只顯示第一筆在線資料，避免多個選項共用同一個值。
+  final seen = <String>{};
+  final result = <Map<String, dynamic>>[];
+  for (final chair in chairs) {
+    final id = chair['device_id']?.toString().trim() ?? '';
+    if (chair['online'] == true && id.isNotEmpty && seen.add(id)) {
+      result.add({...chair, 'device_id': id});
+    }
+  }
+  return result;
 }
 
 /// 顯示可選座椅，優先勾選目前已儲存的編號。
@@ -17,6 +23,7 @@ Future<String?> showChairPicker({
 }) {
   if (chairs.isEmpty) return Future.value(null);
   // 尚未儲存座椅或原座椅已離線時，預選清單的第一張。
+  currentChairId = currentChairId?.trim();
   var selectedId =
       chairs.any((chair) => chair['device_id']?.toString() == currentChairId)
       ? currentChairId

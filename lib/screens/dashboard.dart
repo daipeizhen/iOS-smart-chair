@@ -11,7 +11,6 @@ class DashboardPage extends StatefulWidget {
 
   final ChairSyncController controller;
 
-  // 建立此頁面的狀態物件。
   @override
   State<DashboardPage> createState() => _DashboardPageState();
 }
@@ -60,7 +59,7 @@ class _DashboardPageState extends State<DashboardPage> {
     return '$seconds秒';
   }
 
-  // 初始化頁面資料與所需的監聽。
+  // 座椅資料由控制器更新，畫面計時器每秒刷新一次。
   @override
   void initState() {
     super.initState();
@@ -74,7 +73,7 @@ class _DashboardPageState extends State<DashboardPage> {
     _syncFromController();
   }
 
-  // 頁面參數改變時同步相關狀態。
+  // 更換控制器時先解除舊監聽，避免收到過期資料。
   @override
   void didUpdateWidget(DashboardPage old) {
     super.didUpdateWidget(old);
@@ -86,7 +85,6 @@ class _DashboardPageState extends State<DashboardPage> {
     }
   }
 
-  // 釋放元件使用的資源與監聽。
   @override
   void dispose() {
     _pageTimer?.cancel();
@@ -174,7 +172,6 @@ class _DashboardPageState extends State<DashboardPage> {
     }
   }
 
-  // 依目前狀態建立畫面。
   @override
   Widget build(BuildContext context) {
     final hasData = _postureCode.isNotEmpty;
@@ -538,7 +535,6 @@ class _ReportMetric extends StatelessWidget {
   final String label;
   final String value;
 
-  // 依目前狀態建立畫面。
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -579,7 +575,6 @@ class _InfoCard extends StatelessWidget {
   final IconData icon;
   final Color accent;
 
-  // 依目前狀態建立畫面。
   @override
   Widget build(BuildContext context) {
     return Container(

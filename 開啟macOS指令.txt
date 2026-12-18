@@ -1,8 +1,11 @@
-請用這個指令啟動 iPhone 模擬器：
-flutter run -d "iPhone 17 Pro" --dart-define=API_BASE_URL=https://sandbar-badass-subfloor.ngrok-free.dev
+在 Mac 上執行 iPhone 模擬器
 
-如果模擬器還沒開，先執行：
-xcrun simctl boot "iPhone 17 Pro"
+請在專案根目錄執行下列指令。
+flutter pub get
+./scripts/start_iphone.sh
 
-或使用腳本：
-powershell -ExecutionPolicy Bypass -File scripts/start_macos.ps1 -Device macos -ApiBaseUrl "https://sandbar-badass-subfloor.ngrok-free.dev"
+若未安裝預設模擬器，先用 xcrun simctl list devices available 查詢裝置。
+指定裝置的範例為 DEVICE_NAME="iPhone 17" ./scripts/start_iphone.sh
+
+實機簽署與後端設定請參閱 README.md 的「在 iOS 執行」。
+若要執行 macOS 桌面版，可使用 flutter run -d macos。

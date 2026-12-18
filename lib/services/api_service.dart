@@ -5,6 +5,14 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// 登入與註冊共用的結果，失敗時保留後端錯誤碼供表單判斷。
+typedef AuthResult = ({
+  bool success,
+  String message,
+  String? email,
+  String? errorCode,
+});
+
 /// 集中管理後端請求、本機認證與回應轉換。
 class ApiService {
   static const Duration _aiAdviceTimeout = Duration(seconds: 180);
@@ -278,11 +286,41 @@ class ApiService {
   }
 
   // ── 認證 ────────────────────────────────────────────────────
+  // 即使 HTTP 成功，也必須取得有效權杖才能寫入本機登入狀態。
+  static Future<AuthResult> _finishAuth(
+    Map<String, dynamic>? data,
+    String fallbackEmail, {
+    required bool isLogin,
+  }) async {
+    final action = isLogin ? '登入' : '註冊';
+    final endpoint = isLogin ? 'login' : 'register';
+    final token = data?['token'];
+    if (token is! String || token.trim().isEmpty) {
+      final reason = data == null ? '伺服器回應格式錯誤' : '$action回應缺少 token';
+      return (
+        success: false,
+        message: '$reason，請檢查後端 /api/$endpoint',
+        email: null,
+        errorCode: null,
+      );
+    }
+    // 登入優先採用後端信箱，註冊沿用表單填寫的信箱。
+    final user = data?['user'];
+    final remoteEmail = isLogin && user is Map ? user['email'] : null;
+    final email = remoteEmail is String && remoteEmail.trim().isNotEmpty
+        ? remoteEmail.trim()
+        : fallbackEmail;
+    await _saveAuth(token.trim(), email);
+    return (
+      success: true,
+      message: '$action成功',
+      email: email,
+      errorCode: null,
+    );
+  }
+
   /// 驗證帳號密碼並保存成功登入的權杖。
-  static Future<
-    ({bool success, String message, String? email, String? errorCode})
-  >
-  login(String username, String password) async {
+  static Future<AuthResult> login(String username, String password) async {
     try {
       final res = await http
           .post(
@@ -294,26 +332,7 @@ class ApiService {
 
       final data = _decodeJsonMap(res.body);
       if (res.statusCode == 200) {
-        if (data == null) {
-          return (
-            success: false,
-            message: '伺服器回應格式錯誤，請檢查後端 /api/login',
-            email: null,
-            errorCode: null,
-          );
-        }
-        final token = (data['token'] as String?)?.trim() ?? '';
-        if (token.isEmpty) {
-          return (
-            success: false,
-            message: '登入回應缺少 token，請檢查後端 /api/login',
-            email: null,
-            errorCode: null,
-          );
-        }
-        final email = (data['user']?['email'] as String?) ?? username;
-        await _saveAuth(token, email);
-        return (success: true, message: '登入成功', email: email, errorCode: null);
+        return await _finishAuth(data, username, isLogin: true);
       }
       // 閘道或路由也可能回傳 404，帳戶錯誤以後端提供的錯誤碼或訊息判斷。
       final errorCode =
@@ -341,10 +360,7 @@ class ApiService {
   }
 
   /// 建立新帳號並處理後端的註冊結果。
-  static Future<
-    ({bool success, String message, String? email, String? errorCode})
-  >
-  register(
+  static Future<AuthResult> register(
     String username,
     String email,
     String password, {
@@ -370,25 +386,7 @@ class ApiService {
 
       final data = _decodeJsonMap(res.body);
       if (res.statusCode == 201 || res.statusCode == 200) {
-        if (data == null) {
-          return (
-            success: false,
-            message: '伺服器回應格式錯誤，請檢查後端 /api/register',
-            email: null,
-            errorCode: null,
-          );
-        }
-        final token = (data['token'] as String?)?.trim() ?? '';
-        if (token.isEmpty) {
-          return (
-            success: false,
-            message: '註冊回應缺少 token，請檢查後端 /api/register',
-            email: null,
-            errorCode: null,
-          );
-        }
-        await _saveAuth(token, email);
-        return (success: true, message: '註冊成功', email: email, errorCode: null);
+        return await _finishAuth(data, email, isLogin: false);
       }
       final errorCode =
           _extractErrorCode(data) ??

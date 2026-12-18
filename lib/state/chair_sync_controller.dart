@@ -58,6 +58,7 @@ class ChairSyncController extends ChangeNotifier {
   bool chairOnline = false;
   DateTime? _lastAutoCheckoutPromptAt;
   Future<void>? _activeSync;
+  // 切換座椅或停止同步時遞增，讓尚未返回的舊請求失效。
   int _syncGeneration = 0;
   bool notificationHistoryLoaded = false;
 
@@ -181,7 +182,6 @@ class ChairSyncController extends ChangeNotifier {
     return true;
   }
 
-  // 釋放元件使用的資源與監聽。
   @override
   void dispose() {
     stopAutoSync();

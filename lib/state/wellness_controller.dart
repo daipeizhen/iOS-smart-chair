@@ -156,6 +156,7 @@ class WellnessController extends ChangeNotifier {
             exercise['name']?.toString() ??
             exercise['title']?.toString() ??
             'AI 伸展任務';
+        // 兼容兩種秒數欄位，缺值時預設 45 秒，並限制在 15 到 300 秒。
         final rawDuration =
             exercise['duration_sec'] ?? exercise['duration_seconds'];
         final duration = rawDuration is num

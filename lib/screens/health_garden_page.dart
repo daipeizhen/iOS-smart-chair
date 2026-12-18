@@ -35,6 +35,16 @@ class _HealthGardenPageState extends State<HealthGardenPage>
     widget.controller.addListener(_refresh);
   }
 
+  // 父元件更換資料來源時，讓花園只接收新控制器的通知。
+  @override
+  void didUpdateWidget(HealthGardenPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_refresh);
+      widget.controller.addListener(_refresh);
+    }
+  }
+
   /// 停止動畫並移除控制器監聽器。
   @override
   void dispose() {

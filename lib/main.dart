@@ -15,7 +15,6 @@ Future<void> main() async {
 class SmartChairApp extends StatefulWidget {
   const SmartChairApp({super.key});
 
-  // 建立此頁面的狀態物件。
   @override
   State<SmartChairApp> createState() => _SmartChairAppState();
 }
@@ -31,7 +30,7 @@ class _SmartChairAppState extends State<SmartChairApp> {
     fontFamilyFallback: _fontFallback,
   );
 
-  // 初始化頁面資料與所需的監聽。
+  // 在根元件建立共用控制器，切換分頁時保留同步狀態。
   @override
   void initState() {
     super.initState();
@@ -39,7 +38,6 @@ class _SmartChairAppState extends State<SmartChairApp> {
     wellnessController = WellnessController();
   }
 
-  // 釋放元件使用的資源與監聽。
   @override
   void dispose() {
     chairSyncController.dispose();
@@ -47,7 +45,6 @@ class _SmartChairAppState extends State<SmartChairApp> {
     super.dispose();
   }
 
-  // 依目前狀態建立畫面。
   @override
   Widget build(BuildContext context) {
     final colorScheme = ColorScheme.fromSeed(
