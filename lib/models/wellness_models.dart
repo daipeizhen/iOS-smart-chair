@@ -8,6 +8,7 @@ class WellnessTask {
     required this.durationSeconds,
     required this.points,
     this.exerciseId,
+    this.videoUri,
   });
 
   final String id;
@@ -17,6 +18,19 @@ class WellnessTask {
   final int durationSeconds;
   final int points;
   final int? exerciseId;
+  final Uri? videoUri;
+
+  static Uri? parseVideoUri(Map<String, dynamic> exercise) {
+    for (final key in ['video_url', 'youtube_url']) {
+      final uri = Uri.tryParse(exercise[key]?.toString().trim() ?? '');
+      if (uri != null &&
+          (uri.scheme == 'https' || uri.scheme == 'http') &&
+          uri.host.isNotEmpty) {
+        return uri;
+      }
+    }
+    return null;
+  }
 }
 
 /// 任務完成紀錄，供連續天數與歷史清單使用。

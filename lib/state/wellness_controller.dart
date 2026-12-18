@@ -65,7 +65,7 @@ class WellnessController extends ChangeNotifier {
   int streak = 0;
   String? activeTaskId;
   String? latestFeedback;
-  List<WellnessTask> _dailyTasks = _fallbackTasks;
+  List<WellnessTask> _dailyTasks = _fallbackTasks.take(3).toList();
   final List<WellnessRecord> records = [];
   final Set<String> _aiTaskKeys = {};
 
@@ -151,7 +151,7 @@ class WellnessController extends ChangeNotifier {
   Future<void> refreshDailyTasks() async {
     final exercises = await ApiService.getStretchPlan();
     if (exercises.isNotEmpty) {
-      _dailyTasks = exercises.take(6).map((exercise) {
+      _dailyTasks = exercises.map((exercise) {
         final title =
             exercise['name']?.toString() ??
             exercise['title']?.toString() ??
@@ -172,12 +172,14 @@ class WellnessController extends ChangeNotifier {
           postureCode: 'ai',
           durationSeconds: duration.clamp(15, 300),
           points: 10,
+          videoUri: WellnessTask.parseVideoUri(exercise),
           exerciseId: int.tryParse(rawId ?? ''),
         );
       }).toList();
     } else {
       _dailyTasks = _fallbackTasks
           .where((task) => !_aiTaskKeys.contains(task.id))
+          .take(3)
           .toList();
     }
     notifyListeners();
@@ -221,18 +223,16 @@ class WellnessController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 完成任務；若任務來自後端伸展計畫，需先成功回報後端。
+  /// 後端確認完成後才更新本機紀錄與點數。
   Future<bool> completeTask(WellnessTask task, {String feedback = '完成'}) async {
-    if (isCompletedToday(task.id)) return false;
-    Map<String, dynamic>? garden;
-    if (task.exerciseId != null) {
-      garden = await ApiService.completeWellnessTask(
-        exerciseId: task.exerciseId!,
-        source: 'daily',
-        feedback: feedback,
-      );
-      if (garden == null) return false;
-    }
+    final exerciseId = task.exerciseId;
+    if (exerciseId == null || isCompletedToday(task.id)) return false;
+    final garden = await ApiService.completeWellnessTask(
+      exerciseId: exerciseId,
+      source: 'daily',
+      feedback: feedback,
+    );
+    if (garden == null) return false;
     final today = _dateKey(DateTime.now());
     final firstToday = !records.any((record) => record.dateKey == today);
     final earned = task.points + (firstToday ? 5 : 0);
@@ -246,13 +246,8 @@ class WellnessController extends ChangeNotifier {
         points: earned,
       ),
     );
-    if (garden != null) {
-      points = (garden['points'] as num?)?.toInt() ?? points + earned;
-      streak = (garden['streak'] as num?)?.toInt() ?? streak;
-    } else {
-      points += earned;
-      _recalculateStreak();
-    }
+    points = (garden['points'] as num?)?.toInt() ?? points + earned;
+    streak = (garden['streak'] as num?)?.toInt() ?? streak;
     activeTaskId = null;
     latestFeedback = feedback;
     await _persist();

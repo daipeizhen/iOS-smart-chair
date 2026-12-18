@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
+import '../models/wellness_models.dart';
+import '../widgets/stretch_video_button.dart';
 import '../services/api_service.dart';
 import '../state/chair_sync_controller.dart';
 import '../state/wellness_controller.dart';
@@ -150,24 +151,6 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
     }
   }
 
-  // 開啟推薦伸展的外部連結。
-  Future<void> _openExercise(Map<String, dynamic> exercise) async {
-    final rawUrl = exercise['youtube_url']?.toString().trim() ?? '';
-    final uri = Uri.tryParse(rawUrl);
-    if (uri == null || !uri.hasScheme || !uri.hasAuthority) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('影片連結目前無法開啟。')));
-      return;
-    }
-    final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
-    if (!opened && mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('無法開啟推薦影片。')));
-    }
-  }
-
   // 將推薦伸展整理成可操作的卡片。
   Widget _buildExerciseCards() {
     if (_recommendedExercises.isEmpty) return const SizedBox.shrink();
@@ -235,18 +218,11 @@ class _AiAdvicePageState extends State<AiAdvicePage> {
                       padding: const EdgeInsets.only(top: 7),
                       child: Text(description),
                     ),
-                  const SizedBox(height: 6),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton.icon(
-                      onPressed: () => _openExercise(exercise),
-                      icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                      label: Text(
-                        videoTitle.isEmpty ? '開啟影片' : videoTitle,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                  if (WellnessTask.parseVideoUri(exercise) case final uri?)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: StretchVideoButton(uri: uri, title: videoTitle),
                     ),
-                  ),
                 ],
               ),
             ),

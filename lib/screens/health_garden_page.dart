@@ -1,11 +1,10 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
+import '../widgets/stretch_video_button.dart';
 
 import '../models/wellness_models.dart';
 import '../state/wellness_controller.dart';
 
-/// 顯示每日健康介入任務、植物成長進度與完成歷史。
+/// 顯示推薦健康任務、花園成長狀態與完成紀錄。
 class HealthGardenPage extends StatefulWidget {
   const HealthGardenPage({
     super.key,
@@ -16,385 +15,620 @@ class HealthGardenPage extends StatefulWidget {
   final WellnessController controller;
   final String postureCode;
 
-  // 建立此頁面的狀態物件。
   @override
   State<HealthGardenPage> createState() => _HealthGardenPageState();
 }
 
-// 管理伸展倒數、完成回報與花園畫面。
-class _HealthGardenPageState extends State<HealthGardenPage> {
-  Timer? _timer;
-  int _remainingSeconds = 0;
-  bool _isCompleting = false;
+/// 管理花園動畫，並透過控制器處理任務完成回饋。
+class _HealthGardenPageState extends State<HealthGardenPage>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _gardenAnimation;
 
-  // 釋放元件使用的資源與監聽。
+  /// 啟動花園動畫並監聽首頁已載入的花園資料。
+  @override
+  void initState() {
+    super.initState();
+    _gardenAnimation = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 4),
+    )..repeat(reverse: true);
+    widget.controller.addListener(_refresh);
+  }
+
+  /// 停止動畫並移除控制器監聽器。
   @override
   void dispose() {
-    _timer?.cancel();
+    _gardenAnimation.dispose();
+    widget.controller.removeListener(_refresh);
     super.dispose();
   }
 
-  // 開始伸展任務並顯示倒數流程。
-  Future<void> _startTask(WellnessTask task) async {
-    if (widget.controller.isCompletedToday(task.id)) {
-      _showMessage('這項任務今天已完成，明天再來照顧花園吧！');
-      return;
-    }
-    await widget.controller.acceptTask(task);
-    if (!mounted) return;
-    setState(() => _remainingSeconds = task.durationSeconds);
-    StateSetter? updateDialog;
-    _timer?.cancel();
-    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (_remainingSeconds <= 1) {
-        timer.cancel();
-        setState(() => _remainingSeconds = 0);
-      } else {
-        setState(() => _remainingSeconds--);
-      }
-      updateDialog?.call(() {});
-    });
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          updateDialog = setDialogState;
-          return AlertDialog(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
-            ),
-            title: Text(task.title, textAlign: TextAlign.center),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.spa_rounded,
-                  color: Color(0xFF0F766E),
-                  size: 54,
-                ),
-                const SizedBox(height: 12),
-                Text(task.description, textAlign: TextAlign.center),
-                const SizedBox(height: 18),
-                Text(
-                  '$_remainingSeconds 秒',
-                  style: const TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ],
-            ),
-            actionsAlignment: MainAxisAlignment.center,
-            actions: [
-              TextButton(
-                onPressed: () {
-                  _timer?.cancel();
-                  widget.controller.cancelTask();
-                  Navigator.pop(dialogContext);
-                },
-                child: const Text('稍後再做'),
-              ),
-              FilledButton(
-                onPressed: _remainingSeconds == 0
-                    ? () => Navigator.pop(dialogContext)
-                    : null,
-                child: const Text('完成練習'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-    if (mounted && _remainingSeconds == 0) {
-      final feedback = await showModalBottomSheet<String>(
-        context: context,
-        showDragHandle: true,
-        builder: (context) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  '完成後身體感受如何？',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  '你的回饋會幫助 AI 下次調整介入強度。',
-                  style: TextStyle(color: Color(0xFF64748B)),
-                ),
-                const SizedBox(height: 8),
-                for (final item in ['更放鬆', '差不多', '仍然緊繃'])
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(
-                      item == '更放鬆'
-                          ? Icons.sentiment_satisfied_alt_rounded
-                          : Icons.self_improvement_rounded,
-                    ),
-                    title: Text(
-                      item,
-                      style: const TextStyle(fontWeight: FontWeight.w800),
-                    ),
-                    onTap: () => Navigator.pop(context, item),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      );
-      if (feedback != null && mounted) await _completeTask(task, feedback);
-    }
+  /// 共用健康狀態變更時重新建置花園畫面。
+  void _refresh() {
+    if (mounted) setState(() {});
   }
 
-  // 儲存伸展完成回饋並更新畫面。
-  Future<void> _completeTask(WellnessTask task, String feedback) async {
-    if (_isCompleting || widget.controller.isCompletedToday(task.id)) return;
-    setState(() => _isCompleting = true);
-    final success = await widget.controller.completeTask(
+  bool _submitting = false;
+
+  /// 收集任務完成後的回饋，再記錄完成狀態並顯示結果。
+  Future<void> _complete(WellnessTask task) async {
+    if (_submitting) return;
+    if (task.exerciseId == null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('目前無法記錄，請稍後再試')));
+      return;
+    }
+    final feedback = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                '完成後身體感受如何？',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                '你的回饋會幫助 AI 下一次調整介入強度。',
+                style: TextStyle(color: Color(0xFF64748B)),
+              ),
+              const SizedBox(height: 12),
+              ...['更放鬆', '差不多', '仍然緊繃'].map(
+                (label) => ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    label == '更放鬆'
+                        ? Icons.sentiment_satisfied_alt_rounded
+                        : Icons.self_improvement_rounded,
+                  ),
+                  title: Text(
+                    label,
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  onTap: () => Navigator.of(context).pop(label),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (feedback == null || !mounted || _submitting) return;
+    _submitting = true;
+    final completed = await widget.controller.completeTask(
       task,
       feedback: feedback,
     );
+    _submitting = false;
     if (!mounted) return;
-    setState(() => _isCompleting = false);
-    _showMessage(success ? '太棒了！已為花園補充能量 🌱' : '任務回報失敗，請確認網路後重試。');
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          completed
+              ? '任務完成，花園獲得成長能量！'
+              : widget.controller.isCompletedToday(task.id)
+              ? '今天已完成這個任務，明天再來一次。'
+              : '目前無法記錄，請稍後再試',
+        ),
+      ),
+    );
   }
 
-  // 在頁面下方顯示任務操作結果。
-  void _showMessage(String message) => ScaffoldMessenger.of(
-    context,
-  ).showSnackBar(SnackBar(content: Text(message)));
-
-  // 依目前狀態建立畫面。
+  /// 顯示花園、推薦介入任務、每日任務與歷史紀錄。
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: widget.controller,
-      builder: (context, _) {
-        final controller = widget.controller;
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+    final controller = widget.controller;
+    return Scaffold(
+      backgroundColor: const Color(0xFFF4F8F3),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
           children: [
-            Container(
-              padding: const EdgeInsets.all(22),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF0F766E), Color(0xFF34A98B)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(26),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    '健康花園',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 24,
-                      fontWeight: FontWeight.w900,
+            _gardenHeader(controller),
+            const SizedBox(height: 14),
+            if (controller.tasks.isNotEmpty)
+              _recommendedCard(controller.tasks.first),
+            const SizedBox(height: 18),
+            const Text(
+              '每日任務',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
+            ),
+            const SizedBox(height: 10),
+            ...controller.tasks.map(_taskCard),
+            const SizedBox(height: 8),
+            const Text(
+              '完成紀錄',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
+            ),
+            const SizedBox(height: 10),
+            _historyCard(controller),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 顯示本機或後端同步的最新任務完成紀錄。
+  Widget _historyCard(WellnessController controller) {
+    final records = controller.records.take(8).toList();
+    if (records.isEmpty) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: const Text(
+          '尚未有完成紀錄，完成今日任務後會顯示在這裡。',
+          style: TextStyle(color: Color(0xFF64748B)),
+        ),
+      );
+    }
+
+    return Column(
+      children: records.map((record) {
+        final completedAt = record.completedAt.toLocal();
+        final date =
+            '${completedAt.month}/${completedAt.day} '
+            '${completedAt.hour.toString().padLeft(2, '0')}:'
+            '${completedAt.minute.toString().padLeft(2, '0')}';
+        return Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.check_circle_rounded, color: Color(0xFF16A34A)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      controller.taskTitleForRecord(record.taskId),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w900,
+                        color: Color(0xFF0F172A),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    '每天照顧自己一點點，讓健康慢慢長大。',
-                    style: TextStyle(color: Colors.white70),
-                  ),
-                  const SizedBox(height: 18),
-                  Row(
-                    children: [
-                      Container(
-                        width: 76,
-                        height: 76,
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: .18),
-                          borderRadius: BorderRadius.circular(24),
-                        ),
-                        child: Icon(
-                          controller.level >= 5
-                              ? Icons.park_rounded
-                              : controller.points >= 20
-                              ? Icons.local_florist_rounded
-                              : Icons.eco_rounded,
-                          color: Colors.white,
-                          size: 48,
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '等級 ${controller.level} · ${controller.points} 點',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w800,
-                                fontSize: 17,
-                              ),
-                            ),
-                            const SizedBox(height: 9),
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: LinearProgressIndicator(
-                                value: controller.growthProgress,
-                                minHeight: 9,
-                                backgroundColor: Colors.white24,
-                                color: Colors.white,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              '距離下一階段還有 ${100 - controller.pointsInLevel} 點',
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.local_fire_department_rounded,
-                        color: Color(0xFFFFE08A),
-                      ),
-                      const SizedBox(width: 6),
+                    if (record.feedback.isNotEmpty)
                       Text(
-                        '連續照顧 ${controller.streak} 天',
+                        record.feedback,
                         style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF64748B),
+                          fontSize: 12,
                         ),
                       ),
-                      const Spacer(),
-                      Text(
-                        '今日完成 ${controller.completedTodayCount} 項',
-                        style: const TextStyle(color: Colors.white70),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  if (record.points > 0)
+                    Text(
+                      '+${record.points} 能量',
+                      style: const TextStyle(
+                        color: Color(0xFF16A34A),
+                        fontWeight: FontWeight.w900,
                       ),
-                    ],
+                    ),
+                  Text(
+                    date,
+                    style: const TextStyle(
+                      color: Color(0xFF94A3B8),
+                      fontSize: 11,
+                    ),
                   ),
                 ],
               ),
-            ),
-            const SizedBox(height: 20),
-            Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    '今日任務',
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
+            ],
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  /// 顯示花園等級、點數、連續天數與目前成長動畫。
+  Widget _gardenHeader(WellnessController controller) {
+    final progress = controller.growthProgress;
+    final gardenLevel = controller.level.clamp(1, 4);
+    final stage = controller.level >= 4
+        ? '療癒森林'
+        : controller.level >= 3
+        ? '茂盛花園'
+        : controller.level >= 2
+        ? '成長花圃'
+        : '初生種子';
+    return Container(
+      padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF14532D), Color(0xFF2F855A)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Stack(
+        children: [
+          Positioned.fill(child: _gardenDecorations(gardenLevel)),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      '健康養成花園',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 25,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    'Lv.${controller.level}',
+                    style: const TextStyle(
+                      color: Color(0xFFD9F99D),
+                      fontSize: 18,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '$stage · 連續 ${controller.streak} 天',
+                style: const TextStyle(
+                  color: Color(0xFFDCFCE7),
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  AnimatedBuilder(
+                    animation: _gardenAnimation,
+                    builder: (context, child) => Transform.rotate(
+                      angle: (_gardenAnimation.value - 0.5) * 0.08,
+                      alignment: Alignment.bottomCenter,
+                      child: child,
+                    ),
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween(begin: 0, end: progress),
+                      duration: const Duration(milliseconds: 700),
+                      builder: (context, value, _) => Transform.scale(
+                        scale: 0.9 + value * 0.18,
+                        child: _plantImage(
+                          gardenLevel >= 4
+                              ? '🌳'
+                              : gardenLevel >= 3
+                              ? '🌻'
+                              : gardenLevel >= 2
+                              ? '🌿'
+                              : '🌱',
+                          68,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${controller.pointsInLevel}/100 成長能量',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(99),
+                          child: LinearProgressIndicator(
+                            value: progress,
+                            minHeight: 10,
+                            backgroundColor: Colors.white24,
+                            color: const Color(0xFFA3E635),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          '完成有效伸展，讓你的植物和身體一起長大',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.82),
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 繪製會隨花園等級改變外觀的裝飾元素。
+  Widget _gardenDecorations(int gardenLevel) {
+    final decorations = gardenLevel >= 4
+        ? ['🌲', '🦋', '🌼', '🍃', '✨']
+        : gardenLevel >= 3
+        ? ['🌼', '🌷', '🦋', '🍃']
+        : gardenLevel >= 2
+        ? ['🌱', '🌼', '🍃']
+        : ['💧', '🍃'];
+    return IgnorePointer(
+      child: AnimatedBuilder(
+        animation: _gardenAnimation,
+        builder: (context, _) => Stack(
+          children: [
+            for (var index = 0; index < decorations.length; index++)
+              Positioned(
+                right: 8.0 + (index * 37) % 130,
+                top: 8.0 + (index * 23) % 72,
+                child: Opacity(
+                  opacity: 0.28 + (_gardenAnimation.value * 0.18),
+                  child: Transform.translate(
+                    offset: Offset(0, (_gardenAnimation.value - 0.5) * 8),
+                    child: _plantImage(
+                      decorations[index],
+                      index == 1 ? 20 : 17,
+                    ),
                   ),
                 ),
-                IconButton(
-                  tooltip: '更新任務',
-                  onPressed: controller.refreshDailyTasks,
-                  icon: const Icon(Icons.refresh_rounded),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // 使用 Android 風格圖檔，避免 iOS 系統字型替換圖案。
+  Widget _plantImage(String emoji, double size) => Image.asset(
+    'assets/garden/${emoji.runes.first.toRadixString(16)}.png',
+    width: size,
+    height: size,
+    excludeFromSemantics: true,
+  );
+
+  /// 標示目前選為推薦介入任務的項目。
+  Widget _recommendedCard(WellnessTask task) {
+    final accepted = widget.controller.activeTaskId == task.id;
+    final completed = widget.controller.isCompletedToday(task.id);
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFFBEB),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFFFDE68A)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'AI 今日介入',
+            style: TextStyle(
+              color: Color(0xFF92400E),
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            task.title,
+            style: const TextStyle(
+              fontSize: 19,
+              fontWeight: FontWeight.w900,
+              color: Color(0xFF451A03),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            task.description,
+            style: const TextStyle(color: Color(0xFF78350F), height: 1.45),
+          ),
+          if (task.videoUri case final url?)
+            StretchVideoButton(uri: url, gardenStyle: true),
+          const SizedBox(height: 14),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.68),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '下一步介入',
+                  style: TextStyle(
+                    color: Color(0xFF92400E),
+                    fontSize: 13,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _interventionDetail(
+                        icon: Icons.timer_outlined,
+                        label: '伸展時間',
+                        value: '${task.durationSeconds} 秒',
+                      ),
+                    ),
+                    Expanded(
+                      child: _interventionDetail(
+                        icon: Icons.local_florist_rounded,
+                        label: '花園能量',
+                        value: '+${task.points}',
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  '完成後留下身體感受，能量會加入植物的成長進度。',
+                  style: TextStyle(
+                    color: Color(0xFF78350F),
+                    fontSize: 12,
+                    height: 1.4,
+                  ),
                 ),
               ],
             ),
-            for (final task in controller.tasks) _taskCard(task, controller),
-            if (controller.records.isNotEmpty) ...[
-              const SizedBox(height: 14),
-              const Text(
-                '最近完成',
-                style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900),
+          ),
+          const SizedBox(height: 12),
+          if (completed)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF3C7),
+                borderRadius: BorderRadius.circular(12),
               ),
-              const SizedBox(height: 8),
-              for (final record in controller.records.take(5))
-                Card(
-                  child: ListTile(
-                    leading: const CircleAvatar(
-                      backgroundColor: Color(0xFFE0F2F1),
-                      child: Icon(
-                        Icons.check_rounded,
-                        color: Color(0xFF0F766E),
-                      ),
-                    ),
-                    title: Text(controller.taskTitleForRecord(record.taskId)),
-                    subtitle: Text('${record.dateKey} · ${record.feedback}'),
-                    trailing: Text(
-                      '+${record.points}',
-                      style: const TextStyle(
-                        color: Color(0xFF0F766E),
+              child: const Row(
+                children: [
+                  Icon(Icons.check_circle_rounded, color: Color(0xFFB45309)),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '今天已完成，明天再來一次就能繼續累積能量。',
+                      style: TextStyle(
+                        color: Color(0xFF92400E),
                         fontWeight: FontWeight.w800,
                       ),
                     ),
                   ),
-                ),
-            ],
-          ],
-        );
-      },
+                ],
+              ),
+            )
+          else
+            FilledButton.icon(
+              onPressed: accepted
+                  ? () => _complete(task)
+                  : () => widget.controller.acceptTask(task),
+              icon: Icon(
+                accepted
+                    ? Icons.check_circle_rounded
+                    : Icons.play_arrow_rounded,
+              ),
+              label: Text(accepted ? '完成伸展並回饋' : '接受建議，加入今日任務'),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFB45309),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
-  // 顯示單項伸展任務及目前可用操作。
-  Widget _taskCard(WellnessTask task, WellnessController controller) {
-    final completed = controller.isCompletedToday(task.id);
-    final recommended = task.postureCode == widget.postureCode && !completed;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        leading: CircleAvatar(
-          backgroundColor: recommended
-              ? const Color(0xFFFFF1D6)
-              : const Color(0xFFE0F2F1),
-          child: Icon(
-            recommended
-                ? Icons.recommend_rounded
-                : Icons.self_improvement_rounded,
-            color: recommended
-                ? const Color(0xFFB45309)
-                : const Color(0xFF0F766E),
-          ),
-        ),
-        title: Row(
+  /// 顯示推薦介入任務的一列詳細資料。
+  Widget _interventionDetail({
+    required IconData icon,
+    required String label,
+    required String value,
+  }) {
+    return Row(
+      children: [
+        Icon(icon, size: 20, color: const Color(0xFFB45309)),
+        const SizedBox(width: 6),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: Text(
-                task.title,
-                style: const TextStyle(fontWeight: FontWeight.w800),
+            Text(
+              label,
+              style: const TextStyle(color: Color(0xFF92400E), fontSize: 11),
+            ),
+            Text(
+              value,
+              style: const TextStyle(
+                color: Color(0xFF451A03),
+                fontSize: 15,
+                fontWeight: FontWeight.w900,
               ),
             ),
-            if (recommended)
-              const Text(
-                '推薦',
-                style: TextStyle(
-                  color: Color(0xFFB45309),
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
           ],
         ),
-        subtitle: Padding(
-          padding: const EdgeInsets.only(top: 5),
-          child: Text(
-            '${task.description}\n${task.durationSeconds} 秒 · +${task.points} 點',
-            maxLines: 3,
+      ],
+    );
+  }
+
+  /// 顯示每日任務的所需時間、獎勵與完成狀態。
+  Widget _taskCard(WellnessTask task) {
+    final completed = widget.controller.isCompletedToday(task.id);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            completed ? Icons.check_circle_rounded : Icons.spa_rounded,
+            color: completed
+                ? const Color(0xFF16A34A)
+                : const Color(0xFF65A30D),
           ),
-        ),
-        trailing: completed
-            ? const Icon(Icons.check_circle_rounded, color: Color(0xFF0F766E))
-            : IconButton(
-                onPressed: _isCompleting ? null : () => _startTask(task),
-                icon: const Icon(
-                  Icons.play_circle_fill_rounded,
-                  color: Color(0xFF0F766E),
-                  size: 34,
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  task.title,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w900,
+                    color: Color(0xFF0F172A),
+                  ),
                 ),
-              ),
+                const SizedBox(height: 4),
+                Text(
+                  '${task.durationSeconds} 秒 · +${task.points} 能量',
+                  style: const TextStyle(
+                    color: Color(0xFF64748B),
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                if (task.videoUri case final url?)
+                  StretchVideoButton(uri: url, gardenStyle: true),
+              ],
+            ),
+          ),
+          if (!completed)
+            IconButton(
+              onPressed: () => _complete(task),
+              tooltip: '完成任務',
+              icon: const Icon(Icons.arrow_forward_rounded),
+            ),
+        ],
       ),
     );
   }

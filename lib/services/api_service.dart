@@ -322,10 +322,7 @@ class ApiService {
       final message = switch (errorCode) {
         'USER_NOT_FOUND' => '無此帳戶，請去註冊',
         'INVALID_PASSWORD' => '密碼錯誤',
-        _ => _extractMessage(
-          data,
-          '登入服務回應異常（${res.statusCode}），請稍後再試。',
-        ),
+        _ => _extractMessage(data, '登入服務回應異常（${res.statusCode}），請稍後再試。'),
       };
       return (
         success: false,
@@ -339,12 +336,7 @@ class ApiService {
         TimeoutException() || http.ClientException() => '請連網',
         _ => '登入失敗：$error',
       };
-      return (
-        success: false,
-        message: message,
-        email: null,
-        errorCode: null,
-      );
+      return (success: false, message: message, email: null, errorCode: null);
     }
   }
 
@@ -613,9 +605,11 @@ class ApiService {
       final polling = Stopwatch()..start();
       final headers = await _headers(auth: true);
       // 第一次立即查詢，之後每輪都等兩秒，包含逾時或斷線後的重試。
-      for (var delay = Duration.zero;
-          polling.elapsed < _aiAdviceTimeout;
-          delay = _pollInterval) {
+      for (
+        var delay = Duration.zero;
+        polling.elapsed < _aiAdviceTimeout;
+        delay = _pollInterval
+      ) {
         if (delay > Duration.zero) {
           await Future<void>.delayed(
             _remainingTimeout(_aiAdviceTimeout - polling.elapsed, delay),
@@ -1049,7 +1043,10 @@ class ApiService {
       final headers = await _headers(auth: true);
       while (polling.elapsed < _calibrationTimeout) {
         await Future<void>.delayed(
-          _remainingTimeout(_calibrationTimeout - polling.elapsed, _pollInterval),
+          _remainingTimeout(
+            _calibrationTimeout - polling.elapsed,
+            _pollInterval,
+          ),
         );
         final remaining = _calibrationTimeout - polling.elapsed;
         if (remaining <= Duration.zero) break;
@@ -1145,7 +1142,7 @@ class ApiService {
     }
   }
 
-  /// 讀取 AI 建議的伸展任務清單。
+  /// 優先讀取花園每日任務，舊版回應則取第一個非空清單。
   static Future<List<Map<String, dynamic>>> getStretchPlan() async {
     try {
       if (!await isLoggedIn()) return [];
@@ -1157,19 +1154,29 @@ class ApiService {
           .timeout(const Duration(seconds: 15));
       if (response.statusCode != 200) return [];
       final decoded = jsonDecode(response.body);
+      List<dynamic>? pickList(Map<dynamic, dynamic> plan) {
+        for (final key in [
+          'tasks',
+          'recommended_exercises',
+          'exercises',
+          'data',
+        ]) {
+          final value = plan[key];
+          if (value is List && value.isNotEmpty) return value;
+        }
+        return null;
+      }
+
       final value = decoded is List
           ? decoded
           : decoded is Map
-          ? decoded['recommended_exercises'] ??
-                decoded['exercises'] ??
-                decoded['tasks'] ??
-                decoded['data']
+          ? pickList(decoded)
           : null;
       if (value is! List) return [];
       return value
           .whereType<Map>()
           .map((item) => item.cast<String, dynamic>())
-          .take(6)
+          .take(3)
           .toList();
     } catch (_) {
       return [];
